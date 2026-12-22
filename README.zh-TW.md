@@ -268,6 +268,10 @@ Windows 內建的 PowerShell 沒有 `&&`，改用 `roon-cli backup create; if ($
 
 所有指令都能加上 `--json`，讓 agent 直接讀取資料。
 
+前兩步也可以交給 agent 做，把這個專案的連結傳給它就好，例如：
+
+> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli，找出我的 Roon Core，寫好設定檔，再把 templates/AGENTS.example.md 的內容加進你的指示檔。
+
 ## 開發
 
 要修改程式本身時才會用到：

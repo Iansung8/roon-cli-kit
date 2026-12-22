@@ -301,6 +301,11 @@ This works with agents that can run terminal commands on your computer, such as 
 
 Every command takes `--json`, so the agent gets data instead of text.
 
+You can also leave the first two steps to the agent. Just send it the link to this project, for example:
+
+> Install roon-cli for me as described at https://github.com/Iansung8/roon-cli-kit, find my Roon Core, write the
+> configuration file, and add the content of templates/AGENTS.example.md to your instructions.
+
 ## Development
 
 These commands are for working on the program itself:
