@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "core": {
+    "host": "192.0.2.10",
+    "brokerId": "00112233445566778899aabbccddeeff",
+    "requestTimeoutMs": 15000
+  },
+  "dataDir": "roon-cli-data",
+  "pathMappings": [
+    { "corePrefix": "/music", "localRoot": "/mnt/music" }
+  ],
+  "versions": {
+    "preferFolders": ["Rips"],
+    "avoidFolders": ["Downloads"]
+  }
+}

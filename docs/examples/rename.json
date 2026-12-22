@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "actions": [
+    {
+      "type": "track.rename",
+      "items": [
+        { "trackId": "2101", "title": "Low Tide (Demo)" },
+        { "trackId": "2102", "title": "Breakwater (Demo)" }
+      ]
+    }
+  ]
+}

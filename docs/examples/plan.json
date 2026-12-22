@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "planId": "example-plan",
+  "coreId": "00112233445566778899aabbccddeeff",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "actions": [
+    { "type": "album.favorite", "albumId": "1001", "value": true },
+    { "type": "album.setPrimary", "primaryAlbumId": "1001", "otherAlbumIds": ["1002"] },
+    { "type": "album.unhide", "albumIds": ["1004"] },
+    {
+      "type": "album.merge",
+      "targetAlbumId": null,
+      "assignments": [
+        { "trackId": "2001", "disc": 1, "trackNumber": 1 },
+        { "trackId": "2101", "disc": 2, "trackNumber": 1 }
+      ]
+    },
+    {
+      "type": "album.identify",
+      "albumId": "1003",
+      "editionId": "50001",
+      "trackMappings": [{ "trackId": "2201", "metadataTrackId": "60001", "basis": "position_title" }]
+    },
+    { "type": "album.addToLibrary", "albumId": "3001" },
+    {
+      "type": "track.rename",
+      "items": [
+        { "trackId": "2001", "title": "Paper Lanterns" },
+        { "trackId": "2002", "title": null }
+      ]
+    },
+    { "type": "track.clearEdits", "albumId": "1001", "field": "title" },
+    {
+      "type": "playlist.create",
+      "name": "Evening",
+      "description": "Quiet tracks",
+      "folderPath": ["Moods"],
+      "trackIds": ["2001", "2002"]
+    },
+    { "type": "playlist.addTracks", "playlistId": "2801aabbccddeeff00112233445566778800", "trackIds": ["2101"] },
+    { "type": "playlist.removeEntries", "playlistId": "2801aabbccddeeff00112233445566778811", "itemIds": ["7003"] },
+    { "type": "playlist.delete", "playlistId": "2801aabbccddeeff00112233445566778899" },
+    { "type": "playlist.replaceWithLibrary", "playlistId": "2801aabbccddeeff00112233445566778822" },
+    { "type": "storage.ignore", "locationId": "ffeeddccbbaa99887766554433221100", "op": "add", "pattern": "/Incoming/" }
+  ]
+}

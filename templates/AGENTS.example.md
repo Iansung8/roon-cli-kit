@@ -1,0 +1,19 @@
+# Working with roon-cli
+
+Copy the parts you need into the instructions of your agent.
+
+- Use `roon-cli` for the Roon library and for playback. `roon-cli --help` lists all commands, and
+  `roon-cli <command> --help` explains one with examples.
+- Add `--json` and read stdout. Messages on stderr are for people.
+- Refer to albums and tracks by id. Get album ids from `album list --query "..." --json` and track ids from
+  `album show <albumId> --json`.
+- Commands marked `*` in the help change the library. Run them with `--dry-run` first, show the user what would change, and
+  run them again without it after the user agrees.
+- Before merging albums, clearing all edits, or identifying an album for the first time, ask the user whether to run
+  `backup create`. Only a Roon backup can undo these.
+- Commands marked `!` control playback. Start music or raise the volume only when the user asks for it.
+- For more than a few changes, write one plan file and use `batch run`, so that the user can review everything at once.
+- Exit code `1` means that nothing was changed: read `error.message`, fix the cause and try again. Exit code `3` means that
+  the library may have changed: look at the current state, for example with `album show`, and tell the user.
+- `log list` shows what was changed, and `log undo <run>` takes a run back.
+- Findings of the kind `review` are decisions for the user.
