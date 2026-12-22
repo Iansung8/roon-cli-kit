@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.tgz
+
+# Local configuration and run data contain library contents.
+/roon-cli.json
+roon-cli-data/

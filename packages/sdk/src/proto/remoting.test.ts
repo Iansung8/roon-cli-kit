@@ -1,0 +1,186 @@
+import { RemotingClient, Cmd, Transport } from './remoting';
+import { FrameParser, encodeResponse } from './frame';
+import { BinaryWriter } from './writer';
+
+class MockTransport implements Transport {
+  sent: Buffer[] = [];
+  private handler: (c: Buffer) => void = () => {};
+  send(data: Buffer) {
+    this.sent.push(data);
+  }
+  onData(h: (c: Buffer) => void) {
+    this.handler = h;
+  }
+  /** Simulate bytes arriving from the server. */
+  deliver(data: Buffer) {
+    this.handler(data);
+  }
+  /** Parse everything sent so far back into frames for assertions. */
+  sentFrames() {
+    const p = new FrameParser();
+    return p.push(Buffer.concat(this.sent));
+  }
+}
+
+const SIG = 'Sooloos.Broker.Api.Library::FavoriteOrBan(System.Sooid, Sooloos.Broker.Api.TrackBase, Sooloos.Broker.Api.FavoriteBanState, Base.ResultCallback)';
+
+describe('RemotingClient (ported from RemotingClientV2)', () => {
+  test('first call emits DEFMETHOD then CALL; structure matches the protocol', async () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t);
+
+    const args = new BinaryWriter()
+      .sooid(Buffer.from('3f01162027273a55d64bbf4a85f335410e2f', 'hex'))
+      .long(BigInt(0x115c67)) // a track object id
+      .byte(1) // FavoriteBanState.Favorite
+      .toBuffer();
+
+    const promise = c.callMethod(46n, SIG, args);
+
+    const frames = t.sentFrames();
+    expect(frames.length).toBe(2);
+
+    // 1) DEFMETHOD (cmd 6, no rid): body = flexInt(methodId=1) + string(sig)
+    expect(frames[0].cmd).toBe(Cmd.DEFMETHOD);
+    expect(frames[0].isResponse).toBe(false);
+    expect(frames[0].rid).toBeNull();
+    expect(frames[0].body[0]).toBe(1); // methodId 1 (we assign our own ids)
+    expect(frames[0].body.subarray(3).toString('utf8')).toContain('FavoriteOrBan');
+
+    // 2) CALL (cmd 3, has rid): body = flexLong(46) + flexInt(1) + args
+    expect(frames[1].cmd).toBe(Cmd.CALL);
+    expect(frames[1].rid).not.toBeNull();
+    expect(frames[1].body[0]).toBe(46); // objectId
+    expect(frames[1].body[1]).toBe(1); // methodId
+    expect(frames[1].body.subarray(2).toString('hex')).toBe(args.toString('hex'));
+
+    // Deliver a Success response (status string '' then empty payload).
+    const respBody = new BinaryWriter().string('').toBuffer();
+    t.deliver(encodeResponse(frames[1].rid!, respBody, true));
+
+    const res = await promise;
+    expect(res.status).toBe(''); // Success
+  });
+
+  test('second call to same signature reuses the method id (no second DEFMETHOD)', async () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t, 50); // short timeout so dangling calls clean up
+    const ignore = () => {};
+    c.callMethod(46n, SIG, Buffer.alloc(0)).catch(ignore);
+    const firstCount = t.sent.length; // DEFMETHOD + CALL = 2
+    c.callMethod(46n, SIG, Buffer.alloc(0)).catch(ignore);
+    expect(t.sent.length).toBe(firstCount + 1); // only a CALL this time
+
+    const frames = t.sentFrames();
+    const defmethods = frames.filter((f) => f.cmd === Cmd.DEFMETHOD);
+    expect(defmethods.length).toBe(1);
+  });
+
+  test('defineType keeps one schema per type and rejects incompatible reuse', () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t);
+    const members = [{ name: 'AlbumEdit::Genres', propType: 23 }];
+    const id = c.defineType('AlbumEdit', members);
+    expect(c.defineType('AlbumEdit', members)).toBe(id);
+    members[0].name = 'AlbumEdit::Labels';
+    expect(() => c.defineType('AlbumEdit', members)).toThrow(/incompatible schema/i);
+    expect(() => c.defineType('AlbumEdit', [])).toThrow(/incompatible schema/i);
+    expect(t.sentFrames().filter((f) => f.cmd === Cmd.DEFTYPE)).toHaveLength(1);
+  });
+
+  test('reordering, type changes, and empty-to-populated declarations are incompatible', () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t);
+    const members = [{ name: 'A', propType: 0 }, { name: 'B', propType: 20 }];
+    c.defineType('Known', members);
+    expect(() => c.defineType('Known', [...members].reverse())).toThrow(/incompatible schema/);
+    expect(() => c.defineType('Known', [{ ...members[0], propType: 1 }, members[1]])).toThrow(/incompatible schema/);
+    c.defineType('Empty', []);
+    expect(() => c.defineType('Empty', members)).toThrow(/incompatible schema/);
+    expect(() => c.defineType('Duplicate', [members[0], members[0]])).toThrow(/duplicate members/);
+    expect(t.sentFrames().filter((f) => f.cmd === Cmd.DEFTYPE)).toHaveLength(2);
+  });
+
+  test('getService parses status + object id', async () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t);
+    const guid = Buffer.alloc(16, 7);
+    const p = c.getService(guid);
+    const f = t.sentFrames()[0];
+    expect(f.cmd).toBe(Cmd.GETSVC);
+    // respond: string('') + flexLong(46)
+    const body = new BinaryWriter().string('').long(46).toBuffer();
+    t.deliver(encodeResponse(f.rid!, body, true));
+    expect(await p).toBe(46n);
+  });
+
+  test('server PING is auto-acked', () => {
+    const t = new MockTransport();
+    new RemotingClient(t); // wires itself to the transport
+    // inbound PING request expecting a response, rid 5
+    const { encodeRequest } = require('./frame');
+    t.deliver(encodeRequest(Cmd.PING, Buffer.alloc(0), 5));
+    const reply = t.sentFrames()[0];
+    expect(reply.isResponse).toBe(true);
+    expect(reply.rid).toBe(5);
+  });
+});
+
+describe('connection-close cleanup', () => {
+  // Mirrors node-roon-api's moo.clean_up(): in-flight requests must fail
+  // promptly when the connection dies, not sit until the request timeout, and
+  // cleanup must be idempotent because it fires from both the explicit
+  // close() path and the socket 'close' event.
+
+  test('failPending rejects every in-flight request immediately', async () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t);
+    const a = c.callMethod(1n, SIG, Buffer.alloc(0));
+    const b = c.callMethod(2n, SIG, Buffer.alloc(0));
+    c.failPending('connection closed by test');
+    await expect(a).rejects.toThrow(/connection closed by test/);
+    await expect(b).rejects.toThrow(/connection closed by test/);
+  });
+
+  test('failPending is idempotent', async () => {
+    const t = new MockTransport();
+    const c = new RemotingClient(t);
+    const p = c.callMethod(1n, SIG, Buffer.alloc(0));
+    c.failPending('first');
+    c.failPending('second'); // nothing pending — must not throw
+    await expect(p).rejects.toThrow(/first/);
+  });
+
+  test('a request against a dead transport fails immediately and leaks nothing', async () => {
+    // getService() reaches request() without a preceding DEFMETHOD write, so
+    // the throwing send exercises request()'s own catch — callMethod() would
+    // throw earlier, inside ensureDefined(), and never enter request().
+    const dead: Transport = {
+      send: () => {
+        throw new Error('not connected');
+      },
+      onData: () => {},
+    };
+    const c = new RemotingClient(dead);
+    jest.useFakeTimers();
+    try {
+      await expect(c.getService(new Uint8Array(16))).rejects.toThrow(/not connected/);
+      // The catch must also clean up: no leaked pending entry, no live timer.
+      expect((c as unknown as { pending: Map<number, unknown> }).pending.size).toBe(0);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('callMethod against a dead transport also rejects (throw lands in ensureDefined)', async () => {
+    const dead: Transport = {
+      send: () => {
+        throw new Error('not connected');
+      },
+      onData: () => {},
+    };
+    const c = new RemotingClient(dead);
+    await expect(c.callMethod(1n, SIG, Buffer.alloc(0))).rejects.toThrow(/not connected/);
+  });
+});
