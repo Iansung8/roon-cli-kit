@@ -504,7 +504,10 @@ $ roon-cli log undo 00000000-0000-4000-8000-000000000001
 - If you are not sure which run it was, add `--dry-run` to `log undo`. It then shows what would be restored.
 
 After a batch, this undoes all of its changes. When one of them cannot be undone, or was changed again since, `log undo` says so
-and changes nothing.
+and changes nothing. If somebody changes one of them while `log undo` is running, it stops there with exit code 3. What it had
+already undone stays undone; the output shows how far it got.
+
+A command also says so right away when its change cannot be taken back: look for the line `note`.
 
 | Change | How to go back |
 |---|---|
@@ -515,7 +518,7 @@ and changes nothing.
 | `storage ignore add`, `storage ignore remove` | `log undo` |
 | `playlist create`, `playlist add` | `log undo` |
 | `playlist remove`, for library tracks that stood next to each other | `log undo` |
-| `playlist delete` | `log undo`, when all tracks are in the library and no other playlist in the folder had the same name. Otherwise create it in Roon; `before` in the [run log](data-formats.md#run-log) lists its tracks |
+| `playlist delete` | `log undo`, when all tracks are in the library and no other playlist in the folder had the same name. The line `note` names the reason otherwise. Otherwise create it in Roon; `before` in the [run log](data-formats.md#run-log) lists its tracks |
 | Other uses of `playlist remove`, and `playlist replace-with-library` | Put the tracks back with `playlist add --at`, or in Roon when they are streamed. `before` in the [run log](data-formats.md#run-log) lists them with their positions |
 | `album add-to-library` | Remove the album in Roon |
 | `album merge`, `track clear-edits --field all`, and `album identify` for an album that was not identified | Restore a Roon backup, in Roon under Settings > Backups. This takes the whole library back to the day of the backup |

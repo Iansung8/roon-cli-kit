@@ -7,6 +7,7 @@ import { RoonReader } from '../src/adapters/roon/reader';
 import { RoonWriter, encodeStringList } from '../src/adapters/roon/writer';
 import { RequestTimeout } from '../src/application/ports';
 import { EDITS_UNREADABLE } from '../src/domain/contracts';
+import { CliError } from '../src/domain/errors';
 
 const NO_WAIT = () => Promise.resolve();
 
@@ -313,6 +314,15 @@ describe('reading from a client', () => {
     await expect(reader.searchReleases('x', null)).rejects.toThrow('a release that the search found');
   });
 
+  test('a release without an id is an error too', async () => {
+    const { reader } = await connected({}, {});
+    Object.assign(reader, { conn: {
+      api: { metadata: { userSearch: () => Promise.resolve(none) } }, value: () => ({ 'X R::Albums': [{ $ref: 7n }] }),
+      resolve: () => Promise.resolve({ oid: 7n, typeId: 1, typeName: 'X.AlbumLite', fields: { 'string A::Title': 'Example' } }),
+    } });
+    await expect(reader.searchReleases('x', null)).rejects.toMatchObject({ code: 'incomplete_response' });
+  });
+
   test('the volume is not set on a scale it was not checked against', async () => {
     let sent = 0;
     const endpoint = { type: 'Endpoint', fields: { 'X E::EndpointId': Buffer.from([1]), 'X E::VolumeControlType': 1, 'X E::SupportsVolumeDouble': true, 'X E::VolumeDouble': -20, 'X E::MinVolumeDouble': -80, 'X E::MaxVolumeDouble': 0, 'X E::VolumeStepDouble': 1 } };
@@ -322,6 +332,62 @@ describe('reading from a client', () => {
     expect(sent).toBe(0);
     await playback.setVolume('01', -30, { scale: 'db', value: -20, min: -80, max: 0, step: 1 });
     expect(sent).toBe(1);
+  });
+
+  test('an output without data only stops the commands that choose an output', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      const objects = Object.fromEntries(['Broker', 'Library', 'Playlists', 'Transport', 'Locations', 'Backups', 'Metadata', 'Endpoint'].map((type, i) => [i + 1, { type, fields: {} }]));
+      const { conn, reader } = await connected({ ...objects, ...PROFILES(1) }, {});
+      const waiting = settled(conn.link.client, 0);
+      await jest.advanceTimersByTimeAsync(6000);
+      await waiting;
+      expect(await reader.profiles()).toHaveLength(1);
+      await expect(new RoonPlayback(conn).outputs()).rejects.toMatchObject({ code: 'incomplete_response' });
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('a playlist is only deleted as it was checked', async () => {
+    const summary = { playlistId: 'aa', name: 'Late', folderPath: [], kind: 'roon' as const, deletable: true, trackCount: 1, description: null, profileId: null };
+    const { conn } = await connected({ 5: { type: 'Playlist', fields: {} } }, { remoting: { callMethod: () => Promise.resolve(answer(0n)) } });
+    const ref = conn.link.ref(5n);
+    const tree = jest.spyOn(RoonReader.prototype, 'playlistTree');
+    const items = jest.spyOn(RoonReader.prototype, 'playlistItems');
+    const remove = async (now: Partial<typeof summary>, itemIds: string[]) => {
+      let sent = 0;
+      tree.mockResolvedValue({ playlists: [{ summary: { ...summary, ...now }, ref }], folders: [] });
+      items.mockResolvedValue(itemIds.map((itemId) => ({ ref, entry: { itemId } as Awaited<ReturnType<RoonReader['playlistItems']>>[number]['entry'] })));
+      const code = await new RoonWriter(conn, () => { sent++; }).deletePlaylist(summary, ['1']).then(() => 'deleted', (e: unknown) => (e as { code: string }).code);
+      return [code, sent];
+    };
+    try {
+      expect(await remove({}, ['1'])).toEqual(['deleted', 1]);
+      // Whichever of the two reads shows the track that somebody has just added.
+      expect(await remove({ trackCount: 2 }, ['1'])).toEqual(['state_changed', 0]);
+      expect(await remove({}, ['1', '2'])).toEqual(['state_changed', 0]);
+      expect(await remove({ name: 'Mine' }, ['1'])).toEqual(['state_changed', 0]);
+    } finally { tree.mockRestore(); items.mockRestore(); }
+  });
+
+  test('music that cannot be looked up was not sent to the output', async () => {
+    const endpoint = { type: 'Endpoint', fields: { 'X E::EndpointId': Buffer.from([1]), 'X E::Zone': { $ref: 2n } } };
+    let sent = 0;
+    const { conn } = await connected({ 1: endpoint, 2: { type: 'Zone', fields: {} } }, {
+      getAlbumLiteRef: () => Promise.reject(new Error('remoting request 9 (cmd 1) timed out')), remoting: { callMethod: () => { sent++; return Promise.resolve(answer(0n)); } },
+    });
+    await expect(new RoonPlayback(conn).play('01', { kind: 'album', albumId: '1' }, { shuffle: false, volume: null })).rejects.toBeInstanceOf(CliError);
+    expect(sent).toBe(0);
+  });
+
+  test('a zone without data does not count as one that plays nothing', async () => {
+    const zone = { type: 'Zone', fields: {} as Fields };
+    const { conn } = await connected({ 1: { type: 'Endpoint', fields: { 'X E::EndpointId': Buffer.from([1]), 'X E::Zone': { $ref: 2n } } }, 2: zone }, {
+      getAlbumLiteRef: () => Promise.resolve(3n), remoting: { callMethod: () => Promise.resolve(answer(0n)), defineType: () => 1 },
+    });
+    const play = () => new RoonPlayback(conn).play('01', { kind: 'album', albumId: '1' }, { shuffle: false, volume: null });
+    expect((await play()).replaced).toBeUndefined();
+    zone.fields['X Z::State'] = 3;
+    expect((await play()).replaced).toBeNull();
   });
 
   test('a connection without its services is an error', async () => {

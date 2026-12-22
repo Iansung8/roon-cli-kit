@@ -470,7 +470,9 @@ $ roon-cli log undo 00000000-0000-4000-8000-000000000001
 - `log list` 預設列出最近 20 筆，用 `--limit 100` 可以看更多。
 - 不確定是哪一個 run 時，在 `log undo` 後面加上 `--dry-run`，會先列出要復原什麼。
 
-批次執行的改動會全部一起復原。只要其中有一項不能復原，或之後又被改過，`log undo` 就會說明原因，什麼都不改。
+批次執行的改動會全部一起復原。只要其中有一項不能復原，或之後又被改過，`log undo` 就會說明原因，什麼都不改。如果執行到一半，剛好有人改了其中一項，它會停在那裡，exit code 是 3；前面已經復原的不會再改回去，輸出會列出做到哪一步。
+
+不能復原的改動，執行當下的輸出就會說明，看 `note` 那一行。
 
 | 改動 | 復原方法 |
 |---|---|
@@ -481,7 +483,7 @@ $ roon-cli log undo 00000000-0000-4000-8000-000000000001
 | `storage ignore add`、`storage ignore remove` | `log undo` |
 | `playlist create`、`playlist add` | `log undo` |
 | `playlist remove`，移除的是曲庫曲目，而且原本相鄰 | `log undo` |
-| `playlist delete` | 所有曲目都在曲庫裡，而且資料夾裡沒有同名的清單時，用 `log undo`。其他情況在 Roon 裡重新建立，曲目列在[紀錄檔](data-formats.md#run-log)（英文）的 `before` |
+| `playlist delete` | 所有曲目都在曲庫裡，而且資料夾裡沒有同名的清單時，用 `log undo`；不能用時，`note` 那一行會寫原因。其他情況在 Roon 裡重新建立，曲目列在[紀錄檔](data-formats.md#run-log)（英文）的 `before` |
 | 其他情況的 `playlist remove`，以及 `playlist replace-with-library` | 用 `playlist add --at` 把曲目加回去，串流曲目則在 Roon 裡加。原本的曲目和位置列在[紀錄檔](data-formats.md#run-log)（英文）的 `before` |
 | `album add-to-library` | 在 Roon 裡移除專輯 |
 | `album merge`、`track clear-edits --field all`，以及第一次辨識專輯的 `album identify` | 還原 Roon 備份，在 Roon 的 Settings > Backups。整個曲庫都會回到備份那天的狀態 |

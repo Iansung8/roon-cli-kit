@@ -315,9 +315,10 @@ export class RoonReader implements CoreReader {
     const refs = decodeRefList(member(asStruct(this.conn.value(res)), 'Albums'));
     // Leaving one out would make another look like the only match.
     const albums = await Promise.all(refs.map((r) => this.conn.resolve(r, 'a release that the search found')));
-    return albums.flatMap((a) => {
+    return albums.map((a) => {
       const editionId = asId(member(a, 'AlbumId'));
-      return editionId === null ? [] : [{ editionId, title: titleOf(a), artist: plainName(asText(member(a, 'PerformedBy'))) }];
+      if (editionId === null) throw new CliError('incomplete_response', 'A release that the search found has no id.');
+      return { editionId, title: titleOf(a), artist: plainName(asText(member(a, 'PerformedBy'))) };
     });
   }
 
@@ -423,11 +424,11 @@ export class RoonReader implements CoreReader {
     return (await this.playlistItems(await this.playlistRef(playlistId))).map((i) => i.entry);
   }
 
-  profiles(): Promise<Profile[]> {
-    return Promise.resolve(this.conn.client.graph.findByType('Profile').flatMap((p) => {
+  async profiles(): Promise<Profile[]> {
+    return (await this.conn.listed('Profile', 'a profile')).flatMap((p) => {
       const profileId = asHex(member(p, 'ProfileId'));
       return profileId === null ? [] : [{ profileId, name: titleOf(p) }];
-    }));
+    });
   }
 
   async activeProfileId(): Promise<string | null> {
@@ -443,7 +444,7 @@ export class RoonReader implements CoreReader {
   // ---------- storage, backups, exports ----------
 
   async storage(): Promise<StorageLocation[]> {
-    const watched = this.conn.client.graph.findByType('Location').filter((l) => numberOrZero(member(l, 'Category')) === WATCHED_FOLDER);
+    const watched = (await this.conn.listed('Location', 'a storage location')).filter((l) => numberOrZero(member(l, 'Category')) === WATCHED_FOLDER);
     return Promise.all(watched.map(async (l) => {
       const locationId = asHex(member(l, 'LocationId'));
       if (locationId === null) throw new CliError('incomplete_response', 'A storage location has no id.');

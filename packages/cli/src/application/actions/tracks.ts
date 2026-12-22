@@ -17,7 +17,7 @@ export const prepareRename: Prepare<ActionOf<'track.rename'>> = async (reader, a
   const found = new Set(before.map((r) => r.trackId));
   const missing = ids.filter((id) => !found.has(id));
   if (missing.length) throw new PreconditionError('track_not_found', `Tracks not found in the library: ${missing.join(', ')}.`);
-  // The Core drops an edit that equals the original title. What is shown then decides whether it worked.
+  // The Core may drop an edit that equals the original title. What is shown then decides whether it worked.
   const settled = (r: TitleRow) => r.titleEdit === wanted.get(r.trackId) || (r.titleEdit === null && r.title === wanted.get(r.trackId));
   return {
     before,
@@ -32,7 +32,9 @@ export const prepareRename: Prepare<ActionOf<'track.rename'>> = async (reader, a
     verify: async (s): Promise<VerifyResult> => {
       const after = await titlesOf(s.reader, ids);
       if (after.length !== ids.length) return { verification: 'unverified', after };
-      return { verification: after.every(settled) ? 'verified' : 'mismatch', after };
+      const edits = new Map(before.map((r) => [r.trackId, r.titleEdit]));
+      const unchanged = after.every((r) => settled(r) && r.titleEdit === edits.get(r.trackId));
+      return { verification: after.every(settled) ? 'verified' : 'mismatch', after, ...(unchanged ? { unchanged } : {}) };
     },
   };
 };

@@ -67,8 +67,9 @@ export function readRun(dataDir: string, runId: string): ExecutionRecordV1[] | n
   const last = records.at(-1);
   // Only an action that did not succeed ends a run early.
   const ended = last !== undefined && (last.actionIndex === last.actionCount - 1 || !['verified', 'unchanged', 'queued'].includes(last.status));
-  const changed = records.some((r) => r.status !== 'failed' && r.status !== 'unchanged');
-  if (changed && (!ended || records.some((r, i) => r.actionIndex !== i))) {
+  // When the check of a plan fails, the log only has the action that was refused.
+  const refused = records.every((r) => r.status === 'failed');
+  if (!refused && (!ended || records.some((r, i) => r.actionIndex !== i))) {
     throw new UsageError(`${file} does not have all actions of the run, or the run has not ended, so it is not known what it changed.`, 'invalid_input');
   }
   return records;

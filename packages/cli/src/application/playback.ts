@@ -46,7 +46,8 @@ export function checkVolume(o: OutputInfo, value: number): void {
  * sending, so the effect is unknown and must not be reported as a plain failure.
  */
 async function act(
-  session: CoreSession, clock: Clock, output: OutputInfo, step: Pick<ControlStep, 'step' | 'requested'>, send: () => Promise<RpcOutcome & Partial<PlaybackOutcome>>, reached: (o: OutputInfo, replaced: string | null | undefined) => boolean, attempts = POLL_ATTEMPTS,
+  session: CoreSession, clock: Clock, output: OutputInfo, step: Pick<ControlStep, 'step' | 'requested'>, send: () => Promise<RpcOutcome & Partial<PlaybackOutcome>>, reached: (o: OutputInfo, replaced: string | null | undefined) => boolean,
+  attempts: (replaced: string | null | undefined) => number = () => POLL_ATTEMPTS,
 ): Promise<{ step: ControlStep; after: OutputInfo | null }> {
   let sent: RpcOutcome & Partial<PlaybackOutcome>;
   try {
@@ -60,10 +61,10 @@ async function act(
       // A rejected request never counts as done, even when the output happens to be in the requested state.
       const { output: after } = await poll(session, clock, output.outputId, () => true, 1);
       const same = after !== null && after.state === output.state && after.volume.value === output.volume.value && after.volume.scale === output.volume.scale
-        && after.nowPlaying?.queueItemId === output.nowPlaying?.queueItemId;
+        && after.nowPlaying?.queueItemId === output.nowPlaying?.queueItemId && after.nowPlaying?.trackId === output.nowPlaying?.trackId;
       return { step: { ...step, status: same ? 'failed' : 'unverified', message: `The Core answered ${sent.status}${same ? '' : ', but the output changed'}.` }, after };
     }
-    const now = await poll(session, clock, output.outputId, (o) => reached(o, sent.replaced), attempts);
+    const now = await poll(session, clock, output.outputId, (o) => reached(o, sent.replaced), attempts(sent.replaced));
     if (now.ok) return { step: { ...step, status: 'verified' }, after: now.output };
     return { step: { ...step, status: 'unverified', message: 'The Core accepted the request but the new state was not seen.' }, after: now.output };
   } catch (error) {
@@ -105,7 +106,7 @@ export async function transport(session: CoreSession, clock: Clock, output: Outp
       case 'previous': return replaced != null && o.nowPlaying?.queueItemId != null && o.nowPlaying.queueItemId !== replaced;
     }
   };
-  const r = await act(session, clock, output, { step: 'zone', requested: command }, () => session.playback.transport(output.outputId, command), reached, skip && !output.nowPlaying ? 1 : POLL_ATTEMPTS);
+  const r = await act(session, clock, output, { step: 'zone', requested: command }, () => session.playback.transport(output.outputId, command), reached, (replaced) => (skip && replaced == null ? 1 : POLL_ATTEMPTS));
   return { schemaVersion: 1, output: output.name, steps: [r.step], before: output, after: r.after };
 }
 

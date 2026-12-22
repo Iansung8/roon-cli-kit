@@ -56,6 +56,14 @@ export class Link {
     return o;
   }
 
+  /** All objects of a type that the Core sends by itself. Leaving out one without content could hide the one that matters. */
+  async listed(type: string, what: string): Promise<RoonObject[]> {
+    const objects = await Promise.all(this.client.graph.findByType(type).map((o) => this.load({ $ref: o.oid }, 2000)));
+    const complete = objects.filter((o) => o !== undefined);
+    if (complete.length < objects.length) throw new CliError('incomplete_response', `The Core announced ${what} but did not send its data.`);
+    return complete;
+  }
+
   /** Decode a method result that is one object reference or inline struct. */
   value(result: CallResult): unknown {
     return this.client.graph.decodeReturnValue(Uint8Array.from(result.payload));
@@ -101,7 +109,8 @@ const received = (client: Pick<RoonClient, 'graph'>): number => [...client.graph
  */
 export async function settled(client: Pick<RoonClient, 'graph'>, connectMs: number): Promise<void> {
   const quiet = Math.max(MIN_QUIET_MS, 2 * connectMs);
-  const complete = () => SERVICES.every((s) => client.graph.findByType(s).length > 0)
+  const services = () => SERVICES.every((s) => client.graph.findByType(s).length > 0);
+  const complete = () => services()
     && LISTED.every((s) => client.graph.findByType(s).every((o) => Object.keys(o.fields).length > 0));
   const start = Date.now();
   let count = received(client);
@@ -115,8 +124,9 @@ export async function settled(client: Pick<RoonClient, 'graph'>, connectMs: numb
     }
     if (Date.now() - changed >= quiet && complete()) return;
   }
-  // The Core may be busy enough to never be quiet, for example while it imports files.
-  if (!complete()) throw new CliError('incomplete_response', 'The Core did not send its state after connecting.');
+  // The Core may be busy enough to never be quiet, for example while it imports files. An output or folder without data only
+  // matters to the commands that choose one, see Link.listed.
+  if (!services()) throw new CliError('incomplete_response', 'The Core did not send its state after connecting.');
 }
 
 /** Opens and replaces connections. */

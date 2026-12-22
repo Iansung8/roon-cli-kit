@@ -63,6 +63,51 @@ describe('what was changed again after the run is left alone', () => {
   });
 });
 
+test('a title that is set to what it already is does not keep the rest of the run from being undone', async () => {
+  const t = setup();
+  const actions = [{ type: 'track.rename', items: [{ trackId: '101', title: 'Track 101' }] }, { type: 'album.favorite', albumId: '2', value: true }];
+  const r = await t.run(['batch', 'run', '--input', '-'], JSON.stringify({ schemaVersion: 1, actions }));
+  expect([r.code, r.rows.map((x) => x.status)]).toEqual([ExitCode.Ok, ['unchanged', 'verified']]);
+  expect((await t.undo(r.rows[0].runId)).code).toBe(ExitCode.Ok);
+  expect(t.core.albums.get('2')!.favorite).toBe(false);
+
+  // Going back to the original title is a change, and so is undoing that.
+  await t.change(['track', 'rename', '101', 'Mine']);
+  const back = await t.run(['track', 'rename', '101', 'Track 101']);
+  expect(back.rows[0].status).toBe('verified');
+  expect((await t.undo(back.rows[0].runId)).code).toBe(ExitCode.Ok);
+  expect(titles(t.core, '1')[0]).toBe('Mine');
+});
+
+test('showing a version again is not undone over a new place of its primary version', async () => {
+  const t = setup();
+  await t.change(['album', 'set-primary', '1', '2']);
+  const read = t.core.reader.album;
+  // Somebody hides album 1 behind album 3 while the change is being read back.
+  t.core.reader.album = async (id) => {
+    const a = await read(id);
+    if (id === '2' && t.core.sent.at(-1) === 'unhide') t.core.albums.get('1')!.duplicateOfAlbumId = '3';
+    return a;
+  };
+  const r = await t.run(['album', 'unhide', '2']);
+  t.core.reader.album = read;
+  expect([r.code, r.rows[0].inverse]).toEqual([ExitCode.Ok, null]);
+  expect(r.rows[0].warnings?.join()).toContain('cannot take this back');
+  expect((await t.undo(r.rows[0].runId)).code).toBe(ExitCode.Failed);
+  expect(t.core.albums.get('1')!.duplicateOfAlbumId).toBe('3');
+});
+
+test('a log that ends before the run does is not taken for one without changes', async () => {
+  const t = setup();
+  const actions = [{ type: 'album.favorite', albumId: '1', value: false }, { type: 'album.favorite', albumId: '2', value: true }];
+  const r = await t.run(['batch', 'run', '--input', '-'], JSON.stringify({ schemaVersion: 1, actions }));
+  const file = t.log(r.rows[0].runId);
+  const [first] = fs.readFileSync(file, 'utf8').split('\n');
+  fs.writeFileSync(file, `${first}\n`);
+  const undone = await t.undo(r.rows[0].runId);
+  expect([undone.code, (undone.rows[0] as unknown as { error: { code: string } }).error.code]).toEqual([ExitCode.Usage, 'invalid_input']);
+});
+
 test('a run that stopped early can be undone up to there', async () => {
   const t = setup();
   let calls = 0;

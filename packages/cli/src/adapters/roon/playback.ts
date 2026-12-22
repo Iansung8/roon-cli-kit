@@ -1,6 +1,6 @@
 import { CallResult, RoonObject, generated, isRef } from '@roon-cli-kit/sdk';
 import { OutputInfo, OutputVolume, PlayState, Playable, PlaybackOutcome, PlaybackPort, RpcOutcome, TransportCommand } from '../../application/ports';
-import { CliError } from '../../domain/errors';
+import { CliError, codeOf, messageOf } from '../../domain/errors';
 import { Link, RoonConnection } from './connection';
 import { asHex, asId, asNumber, asText, member, numberOrZero } from './decode';
 import { RoonReader } from './reader';
@@ -33,8 +33,9 @@ export class RoonPlayback implements PlaybackPort {
     return this.connection.link;
   }
 
-  outputs(): Promise<OutputInfo[]> {
-    return Promise.all(this.conn.client.graph.findByType('Endpoint').map((e) => this.output(e))).then((all) => all.filter((o) => o !== null));
+  async outputs(): Promise<OutputInfo[]> {
+    const endpoints = await this.conn.listed('Endpoint', 'an output');
+    return (await Promise.all(endpoints.map((e) => this.output(e)))).filter((o) => o !== null);
   }
 
   private async output(endpoint: RoonObject): Promise<OutputInfo | null> {
@@ -77,7 +78,7 @@ export class RoonPlayback implements PlaybackPort {
     const zone = member(this.endpoint(outputId), 'Zone');
     if (!isRef(zone)) return null;
     const known = graph.getObject(zone.$ref);
-    if (!known) return undefined;
+    if (!known || !Object.keys(known.fields).length) return undefined;
     const playing = member(known, 'NowPlaying');
     return isRef(playing) ? asId(member(graph.getObject(playing.$ref), 'TransportItemId')) ?? undefined : null;
   }
@@ -106,7 +107,10 @@ export class RoonPlayback implements PlaybackPort {
   }
 
   async play(outputId: string, what: Playable, options: { shuffle: boolean; volume: Pick<OutputVolume, 'scale' | 'value'> | null }): Promise<PlaybackOutcome> {
-    const start = await this.prepare(what, { Priority: PLAY_NOW, Shuffle: options.shuffle });
+    const start = await this.prepare(what, { Priority: PLAY_NOW, Shuffle: options.shuffle }).catch((error: unknown) => {
+      // Nothing was sent yet, whatever the reason.
+      throw error instanceof CliError ? error : new CliError(codeOf(error), messageOf(error));
+    });
     // Something else may have turned the output up while the music was being looked up.
     const now = volumeOf(this.endpoint(outputId));
     if (options.volume !== null && (now.value !== options.volume.value || now.scale !== options.volume.scale)) {

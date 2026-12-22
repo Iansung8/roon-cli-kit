@@ -428,6 +428,28 @@ describe('playback', () => {
     expect((await t.run(['zone', 'next', '--output', 'Desk'])).code).toBe(ExitCode.StateUnknown);
   });
 
+  test('a skip is waited for when the item before it was known at the moment of sending', async () => {
+    const t = setup();
+    // The first look did not get what is playing, and the Core takes a moment to skip.
+    t.core.outputRows[0].nowPlaying = null;
+    const { outputs } = t.core.playback;
+    let polls = -1;
+    t.core.playback.transport = () => { polls = 0; return Promise.resolve({ ok: true, status: 'Sent', replaced: '10' }); };
+    t.core.playback.outputs = () => {
+      if (polls >= 0) t.core.outputRows[0].nowPlaying = { title: null, trackId: null, queueItemId: ++polls > 3 ? '11' : '10' };
+      return outputs();
+    };
+    expect((await t.run(['zone', 'next', '--output', 'Desk'])).code).toBe(ExitCode.Ok);
+  });
+
+  test('a rejected request after which another track plays may have done something', async () => {
+    const t = setup();
+    const playing = (trackId: string) => { t.core.outputRows[0].nowPlaying = { title: null, trackId, queueItemId: null }; };
+    playing('101');
+    t.core.playback.play = () => { playing('202'); return Promise.resolve({ ok: false, status: 'UnexpectedError', replaced: undefined }); };
+    expect((await t.run(['album', 'play', '1', '--output', 'Desk'])).code).toBe(ExitCode.StateUnknown);
+  });
+
   test('transport is read back', async () => {
     const t = setup();
     expect((await t.run(['zone', 'play', '--output', 'Desk'])).code).toBe(ExitCode.Ok);

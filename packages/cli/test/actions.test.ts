@@ -288,6 +288,15 @@ describe('playlists', () => {
     expect(late.core.sent).not.toContain('deletePlaylist');
   });
 
+  test('an empty playlist that somebody has already renamed is kept when its tracks cannot be inserted', async () => {
+    for (const edit of [{ name: 'Saturday' }, { description: 'mine' }, { folderPath: ['F'] }]) {
+      const t = library(album('1'));
+      t.core.intercept.insertTracks = () => { Object.assign(t.core.playlistRows[0], edit); return { ok: false, status: 'UnexpectedError' }; };
+      expect(await t.run(create)).toMatchObject({ status: 'partial', after: { playlistId: 'aa01', ...edit } });
+      expect(t.core.sent).not.toContain('deletePlaylist');
+    }
+  });
+
   test('a playlist that did get its tracks is kept, and a delete that did nothing is not trusted', async () => {
     const filled = library(album('1'));
     filled.core.intercept.insertTracks = () => {
@@ -301,6 +310,15 @@ describe('playlists', () => {
     stuck.core.intercept.insertTracks = () => ({ ok: false, status: 'UnexpectedError' });
     stuck.core.intercept.deletePlaylist = () => ({ ok: true, status: 'Success' });
     expect((await stuck.run(create)).status).toBe('partial');
+  });
+
+  test('says why a playlist cannot be created again', async () => {
+    const t = library(album('1'));
+    t.core.addPlaylist('bb', 'Mine', [{ trackId: '101' }]);
+    t.core.addPlaylist('cc', 'Mine', []);
+    const r = await t.run({ type: 'playlist.delete', playlistId: 'bb' });
+    expect(r).toMatchObject({ status: 'verified', inverse: null });
+    expect(r.warnings?.join()).toContain('Another playlist in the same folder has this name');
   });
 
   test('a playlist that was renamed or moved after the check is not deleted', async () => {
@@ -484,6 +502,15 @@ describe('playlists', () => {
       const r = await t.run(action);
       expect(r.status).toBe('outcome_unknown');
       expect(t.core.entries.get('bb')!.map((e) => e.trackId)).toEqual(['801', '102', '801', '899']);
+    });
+
+    test('stops before the next swap when somebody has reordered the playlist', async () => {
+      const t = withStreaming();
+      const { checkpoint } = { checkpoint: t.log.append.bind(t.log) };
+      t.log.append = (r) => { checkpoint(r); if (r.status === 'partial') t.core.entries.get('bb')!.reverse(); };
+      const r = await t.run(action);
+      expect(r).toMatchObject({ status: 'partial', error: { message: 'The playlist changed in the meantime.' } });
+      expect(t.core.sent.filter((x) => x === 'insertTracks')).toHaveLength(1);
     });
 
     test('notices when another entry was replaced by an equal one', async () => {

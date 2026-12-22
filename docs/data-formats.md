@@ -25,7 +25,7 @@ $ roon-cli release search "Paper Lanterns" --json
 - `null` means that the Core has no value or did not report one.
 
 When a command fails, `error.code` and `error.message` say why, and the exit code of the process says whether the library
-may have changed. `code` is one of the [error codes](#error-codes). There are two forms:
+may have changed. `code` is one of the [error codes](#error-codes). There are three forms:
 
 - A command that could not start, or that only reads, prints an error document:
 
@@ -35,7 +35,9 @@ may have changed. `code` is one of the [error codes](#error-codes). There are tw
   ```
 
 - A command that had started to work on a change prints its [execution record](#execution-record). `status` is then
-  `failed`, `partial` or `outcome_unknown`, and `error` has the same members.
+  `failed`, `partial` or `outcome_unknown`, and `error` has the same members. There is no `error` when the Core accepted the
+  request but reading back showed something else; `verification` is `mismatch` then.
+- A playback command prints its [playback result](#playback-result). `status` and `message` of its `steps` say what went wrong.
 
 ## Objects
 
@@ -133,7 +135,7 @@ Every change is described by an execution record. Commands that change something
 | `status` | Meaning | Text output |
 |---|---|---|
 | `verified` | Done, and read back from the Core | `DONE` |
-| `unchanged` | The Core already was in the requested state | `NOTHING TO DO` |
+| `unchanged` | Everything already was as requested | `NOTHING TO DO` |
 | `queued` | Accepted; the Core works on it | `QUEUED` |
 | `planned` | Dry run. In a run log: still running, or the program ended before the result was known | `DRY RUN`, `UNFINISHED` |
 | `failed` | Nothing was changed | `FAILED` |

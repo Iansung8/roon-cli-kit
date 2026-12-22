@@ -3,7 +3,7 @@ import { CoreWriter, PlaylistSummary, RpcOutcome } from '../../application/ports
 import { TrackAssignment } from '../../domain/contracts';
 import { CliError } from '../../domain/errors';
 import { jsonEqual } from '../../domain/json';
-import { Link, RoonConnection } from './connection';
+import { Link, RoonConnection, SessionRef } from './connection';
 import { asHex, member } from './decode';
 import { RoonReader } from './reader';
 
@@ -20,6 +20,8 @@ export function encodeStringList(values: readonly string[]): Buffer {
   const bytes = body.toBuffer();
   return new BinaryWriter().integer(bytes.length).bytes(bytes).toBuffer();
 }
+
+const changed = () => new CliError('state_changed', 'The playlist was changed by something else in the meantime, so it was left alone.');
 
 export class RoonWriter implements CoreWriter {
   constructor(private readonly connection: RoonConnection, private readonly onDispatch: () => void) {}
@@ -108,11 +110,13 @@ export class RoonWriter implements CoreWriter {
   /** The playlist and its entries, checked last so that nothing somebody has just changed is lost unseen. */
   private async unchangedPlaylist(playlistId: string, expected: readonly string[]) {
     const playlist = await this.reader.playlistRef(playlistId);
+    return { playlist, items: await this.unchangedItems(playlist, expected) };
+  }
+
+  private async unchangedItems(playlist: SessionRef, expected: readonly string[]) {
     const items = await this.reader.playlistItems(playlist);
-    if (items.length !== expected.length || items.some((i, n) => i.entry.itemId !== expected[n])) {
-      throw new CliError('state_changed', 'The playlist was changed by something else in the meantime, so it was left alone.');
-    }
-    return { playlist, items };
+    if (items.length !== expected.length || items.some((i, n) => i.entry.itemId !== expected[n])) throw changed();
+    return items;
   }
 
   async removeEntries(playlistId: string, itemIds: string[], expected: string[]): Promise<RpcOutcome> {
@@ -122,12 +126,11 @@ export class RoonWriter implements CoreWriter {
   }
 
   async deletePlaylist(summary: PlaylistSummary, expected: string[]): Promise<RpcOutcome> {
-    const { playlist } = await this.unchangedPlaylist(summary.playlistId, expected);
-    const now = (await this.reader.playlists()).find((p) => p.playlistId === summary.playlistId);
-    if (!now || !(['name', 'description', 'folderPath'] as const).every((k) => jsonEqual(now[k], summary[k]))) {
-      throw new CliError('state_changed', 'The playlist was changed by something else in the meantime, so it was left alone.');
-    }
-    return outcome(await this.send(() => this.conn.api.playlists.delete(this.conn.oid(playlist))));
+    // One look at the playlist itself, and its entries last: a track that somebody has just added would be lost with it.
+    const now = (await this.reader.playlistTree()).playlists.find((p) => p.summary.playlistId === summary.playlistId);
+    if (!now || !(['name', 'description', 'folderPath', 'kind', 'deletable', 'trackCount'] as const).every((k) => jsonEqual(now.summary[k], summary[k]))) throw changed();
+    await this.unchangedItems(now.ref, expected);
+    return outcome(await this.send(() => this.conn.api.playlists.delete(this.conn.oid(now.ref))));
   }
 
   async setIgnorePatterns(locationId: string, patterns: string[]): Promise<RpcOutcome> {

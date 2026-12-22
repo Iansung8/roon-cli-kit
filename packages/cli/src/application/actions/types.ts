@@ -23,8 +23,10 @@ export type SendResult = RpcOutcome & { leftover?: 'nothing' | 'partial' | 'unkn
 export type VerifyResult = {
   verification: 'verified' | 'queued' | 'unverified' | 'mismatch';
   after: JsonValue;
-  /** The way back, when it needs an id that the change created. */
-  inverse?: Action;
+  /** The way back, when it needs an id that the change created. Null when it would take back somebody else's change as well. */
+  inverse?: Action | null;
+  /** The Core accepted the request but everything is as it was, because that already was what the action asks for. */
+  unchanged?: boolean;
 };
 
 /** An action whose targets were read and checked. It becomes stale when the session reconnects. */

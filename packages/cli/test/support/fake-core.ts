@@ -214,7 +214,7 @@ export class FakeCore implements CoreSession {
       addToLibrary: (id) => send('addToLibrary', () => { this.streaming.set(id, { ...this.streaming.get(id)!, libraryAlbumId: String(this.nextId++) }); }),
       renameTracks: (items) => send('renameTracks', () => {
         for (const i of items) {
-          each([i.trackId], (t) => { if (t.titleEdit === null) this.originals.set(t.trackId, t.title); t.titleEdit = i.title; t.title = i.title ?? this.originals.get(t.trackId) ?? `Track ${t.trackId}`; t.editedFields = i.title === null ? t.editedFields.filter((f) => f !== 'Title') : [...t.editedFields, 'Title']; });
+          each([i.trackId], (t) => { if (t.titleEdit === null) this.originals.set(t.trackId, t.title); t.titleEdit = i.title === this.originals.get(t.trackId) ? null : i.title; t.title = i.title ?? this.originals.get(t.trackId) ?? `Track ${t.trackId}`; t.editedFields = [...t.editedFields.filter((f) => f !== 'Title'), ...(t.titleEdit === null ? [] : ['Title'])]; });
         }
       }),
       clearTrackEdits: (ids) => send('clearTrackEdits', () => { each(ids, (t) => { t.titleEdit = null; t.editedFields = t.editedFields.filter((f) => f === 'AlbumId'); }); }),

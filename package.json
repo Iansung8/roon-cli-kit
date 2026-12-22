@@ -1,6 +1,6 @@
 {
   "name": "roon-cli-kit-workspace",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Command line tools for managing a Roon library, with the protocol SDK they build on",
   "license": "MIT",

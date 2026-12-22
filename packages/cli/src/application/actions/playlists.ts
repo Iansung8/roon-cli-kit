@@ -46,8 +46,8 @@ async function settle(ctx: SendContext, playlistId: string, check: (entries: Pla
 type EntryKey = Pick<PlaylistEntry, 'itemId' | 'trackId'>;
 const sameEntries = (a: readonly EntryKey[], b: readonly EntryKey[]) => a.length === b.length && a.every((e, i) => e.itemId === b[i].itemId && e.trackId === b[i].trackId);
 
-/** Remove a playlist that was just created, but only while it is empty. Reports what is left of it. */
-async function discardEmpty(ctx: SendContext, playlistId: string): Promise<Pick<SendResult, 'leftover' | 'after'>> {
+/** Remove a playlist that was just created, but only while it is empty and as it was created. Reports what is left of it. */
+async function discardEmpty(ctx: SendContext, playlistId: string, created: Pick<PlaylistSummary, 'name' | 'description' | 'folderPath'>): Promise<Pick<SendResult, 'leftover' | 'after'>> {
   let after: JsonValue = { playlistId, items: 'unknown' };
   try {
     const { reader } = ctx.session;
@@ -56,6 +56,10 @@ async function discardEmpty(ctx: SendContext, playlistId: string): Promise<Pick<
     const agree = summary?.trackCount === entries.length;
     after = { playlistId, items: agree ? entries.length : 'unknown' };
     if (entries.length > 0 || !summary || !agree) return { leftover: 'partial', after };
+    // Somebody who has already renamed or described it wants to keep it.
+    if (summary.name !== created.name || (summary.description ?? '') !== created.description || !samePath(summary.folderPath, created.folderPath)) {
+      return { leftover: 'partial', after: { ...summary } };
+    }
     if (!(await ctx.writer.deletePlaylist(summary, [])).ok) return { leftover: 'partial', after };
     const gone = !(await ctx.session.reader.playlists()).some((p) => p.playlistId === playlistId);
     return gone ? { leftover: 'nothing', after: null } : { leftover: 'partial', after };
@@ -102,8 +106,13 @@ export const prepareCreatePlaylist: Prepare<ActionOf<'playlist.create'>> = async
       if (created.playlistId === null) return { ok: false, status: created.status, leftover: 'partial', message: 'The playlist was created, but the Core did not return its id. Look for it before trying again.' };
       playlistId = created.playlistId;
       ctx.checkpoint({ playlistId, name: action.name, items: 'unknown' });
+      const made = { name: action.name, description: action.description ?? '', folderPath: [] as string[] };
       const steps = [
-        ...(folderPath.length ? [(id: string) => ctx.writer.movePlaylist(id, folderPath)] : []),
+        ...(folderPath.length ? [async (id: string) => {
+          const moved = await ctx.writer.movePlaylist(id, folderPath);
+          if (moved.ok) made.folderPath = folderPath;
+          return moved;
+        }] : []),
         ...(action.trackIds.length ? [(id: string) => ctx.writer.insertTracks(id, action.trackIds, null)] : []),
       ];
       for (const step of steps) {
@@ -118,7 +127,7 @@ export const prepareCreatePlaylist: Prepare<ActionOf<'playlist.create'>> = async
           if (ctx.requests() !== requests) throw error;
           failed = { ok: false, status: 'NotSent', message: messageOf(error) };
         }
-        return { ...failed, ...await discardEmpty(ctx, playlistId) };
+        return { ...failed, ...await discardEmpty(ctx, playlistId, made) };
       }
       return { ok: true, status: 'Success' };
     },
@@ -202,16 +211,18 @@ export const prepareDeletePlaylist: Prepare<ActionOf<'playlist.delete'>> = async
   const twins = (await reader.playlists()).filter((p) => p.name === playlist.name && samePath(p.folderPath, playlist.folderPath)).length > 1;
   const profiles = await reader.profiles();
   const profileId = playlist.profileId ?? (profiles.length === 1 ? profiles[0].profileId : null);
-  const restorable = trackIds.length === entries.length && !twins && profileId !== null;
+  const obstacle = trackIds.length !== entries.length ? 'The playlist has entries that roon-cli cannot add again.'
+    : twins ? 'Another playlist in the same folder has this name, so roon-cli could not create this one again.'
+      : profileId === null ? 'The Core did not say whose playlist this is, so roon-cli could not create it again.' : null;
   return {
     before: { playlist, items: entries },
     changes: true,
-    inverse: restorable ? {
+    inverse: obstacle === null ? {
       type: 'playlist.create', name: playlist.name, trackIds, profileId: profileId ?? undefined,
       ...(playlist.description ? { description: playlist.description } : {}),
       ...(playlist.folderPath.length ? { folderPath: playlist.folderPath } : {}),
     } : null,
-    warnings: restorable ? [] : ['The playlist has entries that roon-cli cannot add again. The run log keeps the complete list.'],
+    warnings: obstacle === null ? [] : [`${obstacle} The run log keeps the complete list.`],
     effect: {
       name: playlist.name, folderPath: playlist.folderPath, description: playlist.description, profileId: playlist.profileId,
       entries: entries.map((e) => [e.itemId, e.trackId]),
@@ -292,10 +303,11 @@ export const prepareReplaceWithLibrary: Prepare<ActionOf<'playlist.replaceWithLi
     writes: [touch.playlist(action.playlistId)],
     send: async (ctx): Promise<SendResult> => {
       let done = 0;
+      let last = entries;
       for (const swap of swaps) {
         const before = await ctx.session.reader.playlistEntries(action.playlistId);
         const at = before.findIndex((e) => e.itemId === swap.itemId);
-        if (at < 0) return { ok: false, status: 'EntryChanged', leftover: done ? 'partial' : 'nothing', message: 'The playlist changed in the meantime.' };
+        if (at < 0 || !sameEntries(before, last)) return { ok: false, status: 'EntryChanged', leftover: done ? 'partial' : 'nothing', message: 'The playlist changed in the meantime.' };
         const known = new Set(before.map((e) => e.itemId));
         const inserted = await ctx.writer.insertTracks(action.playlistId, [swap.to.trackId], { before: swap.itemId, expected: before.map((e) => e.itemId) });
         if (!inserted.ok) {
@@ -307,8 +319,9 @@ export const prepareReplaceWithLibrary: Prepare<ActionOf<'playlist.replaceWithLi
           && !known.has(now[at].itemId) && sameEntries([...now.slice(0, at), ...now.slice(at + 1)], before));
         if (!placed.ok) return { ok: false, status: 'InsertNotSeen', leftover: done ? 'partial' : 'unknown', message: 'The replacement did not appear in front of the old entry; the old entry was kept.' };
         const removed = await ctx.writer.removeEntries(action.playlistId, [swap.itemId], placed.entries.map((e) => e.itemId));
-        const gone = await settle(ctx, action.playlistId, (now) => now.length === before.length && now[at].itemId === placed.entries[at].itemId && !now.some((e) => e.itemId === swap.itemId));
+        const gone = await settle(ctx, action.playlistId, (now) => sameEntries(now, placed.entries.filter((e) => e.itemId !== swap.itemId)));
         if (!removed.ok || !gone.ok) return { ok: false, status: 'RemoveNotSeen', leftover: 'partial', message: 'The replacement was inserted, but the old entry is still there or the playlist changed.' };
+        last = gone.entries;
         ctx.checkpoint({ replaced: ++done, of: swaps.length });
       }
       return { ok: true, status: 'Success' };

@@ -125,7 +125,9 @@ export const prepareUnhide: Prepare<ActionOf<'album.unhide'>> = async (reader, a
     verify: async (s) => {
       const now: (AlbumInfo | null)[] = [];
       for (const id of action.albumIds) now.push(await readBack(s.reader, id));
-      return verified(now.every((a) => a?.duplicateOfAlbumId === null), now.map((a) => a && grouping(a)));
+      // Hiding the albums again would also show their primary version, so it has to be visible still.
+      const free = !reversible || (await readBack(s.reader, only))?.duplicateOfAlbumId === null;
+      return { ...verified(now.every((a) => a?.duplicateOfAlbumId === null), now.map((a) => a && grouping(a))), ...(free ? {} : { inverse: null }) };
     },
   };
 };

@@ -281,6 +281,7 @@ export class Executor {
     } catch (error) {
       return record.finish({ rpcStatus: 'ok', verification: 'unverified', status: 'outcome_unknown', error: failure(error) });
     }
+    if (result.unchanged) return record.finish({ rpcStatus: 'ok', verification: result.verification, after: result.after, status: 'unchanged', inverse: null });
     const status = { verified: 'verified', queued: 'queued', unverified: 'outcome_unknown', mismatch: 'partial' } as const;
     const inverse = result.inverse ?? prepared.inverse;
     return record.finish({
@@ -299,9 +300,11 @@ export class Executor {
       try {
         const { changes, effect } = await this.prepareAction(state, inverse);
         if (!changes) return { inverse: null };
-        if ((await done.verify(state.session)).verification === 'verified') return { inverse, inverseState: effect };
+        const again = await done.verify(state.session);
+        if (again.verification === 'verified' && again.inverse !== null) return { inverse, inverseState: effect };
       } catch (error) {
         reason = messageOf(error);
+        await this.deps.clock.sleep(VERIFY_DELAYS_MS[0]);
       }
     }
     return { inverse: null, warnings: [...done.warnings, `"log undo" cannot take this back: ${reason}`] };

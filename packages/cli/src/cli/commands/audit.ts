@@ -119,7 +119,7 @@ export const auditCommands = [
     path: 'log undo', summary: 'Undo the changes of a run', access: 'write', verified: 'L2',
     details: [
       'Restores the state that the run log recorded before the change. If the run contains a change that cannot be undone, the command changes nothing and names it. [Undo a change](workflows.md#undo-a-change) lists what can be undone, and what to do about the rest.',
-      'What was changed again since the run is left alone: the command then stops with `state_changed` before it changes anything.',
+      'What was changed again since the run is left alone: the command then stops with `state_changed` before it changes anything. If something else changes a target while a run with several changes is being undone, it stops there with exit code 3, and the steps before stay undone.',
     ],
     positionals: [{ name: 'run', type: 'string', required: true, description: 'Run from "log list", or from the output of the command that made the change' }], options: DRY_RUN,
     examples: [
