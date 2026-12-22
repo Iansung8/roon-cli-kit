@@ -86,40 +86,31 @@ roon-cli playlist play "Evening" --output "Desk"   # 在指定的輸出裝置播
 
 如果你有能在電腦上執行指令的 AI agent，例如 Claude Code 或 Codex，把這段話貼給它：
 
-> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli，程式放在我的使用者資料夾。找出我的 Roon Core 並存好設定，再把 templates/AGENTS.example.md 的內容加進你的指示檔。完成後列出我曲庫裡的幾張專輯，確認可以使用。
+> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli。找出我的 Roon Core 並存好設定，再把 templates/AGENTS.example.md 的內容加進你的指示檔。完成後列出我曲庫裡的幾張專輯，確認可以使用。
 
-電腦上沒有 Node.js 或 Git 的話，請它一起裝好。看到自己的專輯，就代表可以用了。
+電腦上沒有 Node.js 的話，請它一起裝好。看到自己的專輯，就代表可以用了。
 
 指示檔是 agent 開始工作時會讀的檔案，例如 `AGENTS.md` 或 `CLAUDE.md`。[範本](templates/AGENTS.example.md)（英文）裡寫了怎麼查 ID、改動前先給你看會改什麼，以及出錯時怎麼處理。裝好之後開一個新的對話，讓它讀到這些內容，就可以[開始使用](#開始使用)。
 
 ### 自己安裝
 
-需要兩個程式：
-
-- [Node.js](https://nodejs.org/en/download) 22 以上，用 `node --version` 可以看目前的版本
-- [Git](https://git-scm.com/downloads)
-
-在 Windows、macOS、Linux 上怎麼裝 Node.js 和 Git，不用 Git 要怎麼下載，以及之後怎麼更新、移除，見[安裝說明](docs/installation.zh-TW.md)。
+需要 [Node.js](https://nodejs.org/en/download) 22 以上，用 `node --version` 可以看目前的版本。在 Windows、macOS、Linux 上怎麼安裝它，以及之後怎麼更新、移除 `roon-cli`，見[安裝說明](docs/installation.zh-TW.md)。
 
 #### 1. 安裝指令
 
-開啟終端機（Windows 用 PowerShell）。程式會下載到終端機目前所在的資料夾，剛開啟時是你的使用者資料夾；想放在別的地方，就先切換過去，例如 `cd D:\Tools`。接著依序執行這幾行：
+開啟終端機（Windows 用 PowerShell），執行這一行：
 
 ```bash
-git clone https://github.com/Iansung8/roon-cli-kit.git
-cd roon-cli-kit
-npm ci
-npm run build
-npm install --global ./packages/cli
+npm install --global https://github.com/Iansung8/roon-cli-kit/releases/latest/download/roon-cli-kit.tgz
 ```
 
-`npm ci` 下載需要的套件，`npm run build` 編譯程式。過程中的 `npm warn` 和漏洞（vulnerabilities）提示可以不理會，那些是開發用的工具，`roon-cli` 執行時不會用到。最後一行讓 `roon-cli` 在任何資料夾都能使用；它連結到剛下載的資料夾，所以那個資料夾要留著。
+它會下載最新版，裝好後 `roon-cli` 在任何資料夾都能使用。
 
 確認安裝結果。這類範例裡，`$` 開頭的那一行是要輸入的指令，`$` 本身不用輸入，下面幾行是會看到的結果。看到版本號就代表安裝成功：
 
 ```console
 $ roon-cli --version
-0.1.2
+0.1.3
 ```
 
 #### 2. 找出你的 Core
@@ -260,13 +251,24 @@ Windows 內建的 PowerShell 沒有 `&&`，改用 `roon-cli backup create; if ($
 
 ## 開發
 
-要修改程式本身時才會用到：
+要修改程式本身時，用 [Git](https://git-scm.com/downloads) 下載原始碼再編譯。最後一行讓 `roon-cli` 直接使用這個資料夾裡的程式：
+
+```bash
+git clone https://github.com/Iansung8/roon-cli-kit.git
+cd roon-cli-kit
+npm ci
+npm run build
+npm install --global ./packages/cli
+```
+
+檢查，以及重新產生檔案：
 
 ```bash
 npm run lint && npm run typecheck && npm test
 npm run build && npm run smoke
 npm run codegen   # 重新產生 SDK 客戶端
 npm run docs      # 重新產生指令參考
+npm run package   # 產生給人安裝的 roon-cli-kit.tgz
 ```
 
 ## 致謝

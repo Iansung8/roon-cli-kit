@@ -24,8 +24,8 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ### 「無法辨識」或 command not found
 
-- `node`、`npm`、`git` 找不到：程式沒有安裝，或終端機是在安裝之前開的。開一個新視窗再試；還是不行就看[準備你的系統](installation.zh-TW.md#準備你的系統)。
-- `roon-cli` 找不到：在程式的資料夾再執行一次 `npm install --global ./packages/cli`，看有沒有錯誤。在 macOS 和 Linux，`npm config get prefix` 顯示的資料夾底下的 `bin`，要在 `PATH` 裡面。
+- `node`、`npm` 找不到：Node.js 沒有安裝，或終端機是在安裝之前開的。開一個新視窗再試；還是不行就看[準備你的系統](installation.zh-TW.md#準備你的系統)。
+- `roon-cli` 找不到：再執行一次[安裝](../README.zh-TW.md#1-安裝指令)，看有沒有錯誤。在 macOS 和 Linux，`npm config get prefix` 顯示的資料夾底下的 `bin`，要在 `PATH` 裡面。
 
 ### EACCES
 
@@ -35,9 +35,9 @@ npm 要寫入系統資料夾。照 [Linux](installation.zh-TW.md#linux) 那一�
 
 已經有別的套件提供叫 `roon-cli` 的指令，先移除那一個。
 
-### EBADENGINE，或 `npm run build` 出現錯誤
+### EBADENGINE
 
-通常是 Node.js 太舊。`node --version` 要是 22 以上。
+Node.js 太舊。`node --version` 要是 22 以上。
 
 ## 設定檔
 

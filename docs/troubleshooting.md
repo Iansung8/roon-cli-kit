@@ -24,9 +24,9 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ### "not recognized" or "command not found"
 
-- For `node`, `npm` or `git`: the program is not installed, or the terminal was opened before the installation. Open a new
+- For `node` or `npm`: Node.js is not installed, or the terminal was opened before the installation. Open a new
   window. If that does not help, see [Prepare your system](installation.md#prepare-your-system).
-- For `roon-cli`: run `npm install --global ./packages/cli` in the folder of the program again, and look for an error.
+- For `roon-cli`: run [the installation](../README.md#1-install-the-command) again, and look for an error.
   On macOS and Linux, the folder `bin` below the one that `npm config get prefix` shows has to be in your `PATH`.
 
 ### EACCES
@@ -38,9 +38,9 @@ works on macOS.
 
 Another package already provides a command named `roon-cli`. Uninstall that one first.
 
-### EBADENGINE, or errors during `npm run build`
+### EBADENGINE
 
-Usually Node.js is too old. `node --version` has to show 22 or higher.
+Node.js is too old. `node --version` has to show 22 or higher.
 
 ## Configuration file
 

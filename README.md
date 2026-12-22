@@ -103,11 +103,11 @@ be on the same network. The Core has to be running and logged in to your Roon ac
 
 If you have an AI agent that can run commands on your computer, such as Claude Code or Codex, paste this:
 
-> Install roon-cli for me as described at https://github.com/Iansung8/roon-cli-kit, and put the program into my user folder.
-> Find my Roon Core and save the configuration, and add the content of templates/AGENTS.example.md to your instructions.
-> Then list a few albums from my library to check that it works.
+> Install roon-cli for me as described at https://github.com/Iansung8/roon-cli-kit. Find my Roon Core and save the
+> configuration, and add the content of templates/AGENTS.example.md to your instructions. Then list a few albums from my
+> library to check that it works.
 
-If Node.js or Git is missing on your computer, ask it to install them too. When you see your own albums, it is ready.
+If Node.js is missing on your computer, ask it to install that too. When you see your own albums, it is ready.
 
 The instructions are a file that the agent reads when it starts to work, such as `AGENTS.md` or `CLAUDE.md`. The
 [template](templates/AGENTS.example.md) tells it how to look up ids, to show you what would change before changing anything, and
@@ -116,37 +116,26 @@ what to do about errors. Start a new conversation afterwards, so that it reads t
 
 ### Install it yourself
 
-You need two programs:
-
-- [Node.js](https://nodejs.org/en/download) 22 or later; `node --version` shows what you have
-- [Git](https://git-scm.com/downloads)
-
-[Installation help](docs/installation.md) shows how to get Node.js and Git on Windows, macOS and Linux, how to install
-without Git, and how to update or remove `roon-cli`.
+You need [Node.js](https://nodejs.org/en/download) 22 or later; `node --version` shows what you have.
+[Installation help](docs/installation.md) shows how to get it on Windows, macOS and Linux, and how to update or remove
+`roon-cli`.
 
 #### 1. Install the command
 
-Open a terminal (PowerShell on Windows). The program is downloaded to the folder the terminal is in, which is your user folder
-at first. To put it somewhere else, go there first, for example with `cd D:\Tools`. Then run these lines one after the other:
+Open a terminal (PowerShell on Windows) and run this line:
 
 ```bash
-git clone https://github.com/Iansung8/roon-cli-kit.git
-cd roon-cli-kit
-npm ci
-npm run build
-npm install --global ./packages/cli
+npm install --global https://github.com/Iansung8/roon-cli-kit/releases/latest/download/roon-cli-kit.tgz
 ```
 
-`npm ci` downloads the packages it needs, and `npm run build` compiles the program. You can ignore `npm warn` and the
-note about vulnerabilities: they are about development tools, which `roon-cli` does not use when it runs. The last line makes `roon-cli` available
-in every folder. It links to the folder you just downloaded, so keep that folder.
+It downloads the latest version, and makes `roon-cli` available in every folder.
 
 Check the installation. In examples like this one, `$` marks the line that you type, without the `$` itself; the lines below
 are what you get to see. A version number means that it worked:
 
 ```console
 $ roon-cli --version
-0.1.2
+0.1.3
 ```
 
 #### 2. Find your Core
@@ -298,13 +287,25 @@ With `--json`, commands print data instead of text. [Workflows](docs/workflows.m
 
 ## Development
 
-These commands are for working on the program itself:
+To work on the program itself, get the source code with [Git](https://git-scm.com/downloads) and compile it. The last line
+makes `roon-cli` run from this folder:
+
+```bash
+git clone https://github.com/Iansung8/roon-cli-kit.git
+cd roon-cli-kit
+npm ci
+npm run build
+npm install --global ./packages/cli
+```
+
+Checks and generated files:
 
 ```bash
 npm run lint && npm run typecheck && npm test
 npm run build && npm run smoke
 npm run codegen   # regenerates the SDK client
 npm run docs      # regenerates the command reference
+npm run package   # builds roon-cli-kit.tgz, the file that people install
 ```
 
 ## Credits

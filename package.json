@@ -1,6 +1,6 @@
 {
   "name": "roon-cli-kit-workspace",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Command line tools for managing a Roon library, with the protocol SDK they build on",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "test:cli": "npm run build -w packages/sdk && npm test -w packages/cli",
     "codegen": "npm run codegen -w packages/sdk",
     "docs": "node scripts/cli-docs.mjs",
+    "package": "npm run build && node scripts/package.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {

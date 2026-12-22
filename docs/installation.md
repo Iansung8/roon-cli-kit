@@ -4,7 +4,6 @@ The [README](../README.md#install-it-yourself) has the steps of the installation
 after them.
 
 - [Prepare your system](#prepare-your-system)
-- [Download without Git](#download-without-git)
 - [Finding the Core](#finding-the-core)
 - [Use it on several computers](#use-it-on-several-computers)
 - [Update](#update)
@@ -12,20 +11,18 @@ after them.
 
 ## Prepare your system
 
-`roon-cli` is used in a terminal, a window in which you type commands and press Enter after each one. It needs two other
-programs, Node.js and Git. Follow the section for your system, and then [check them](#check-both-programs).
+`roon-cli` is used in a terminal, a window in which you type commands and press Enter after each one. It needs Node.js.
+Follow the section for your system, and then [check it](#check-nodejs).
 
 ### Windows
 
-Press the Windows key, type `PowerShell` and press Enter. Install both programs with:
+Press the Windows key, type `PowerShell` and press Enter. Install Node.js with:
 
 ```powershell
 winget install OpenJS.NodeJS.LTS
-winget install Git.Git
 ```
 
-Or download the installers from [nodejs.org](https://nodejs.org/en/download) and
-[git-scm.com](https://git-scm.com/downloads/win), and keep the suggested settings.
+Or download the installer from [nodejs.org](https://nodejs.org/en/download), and keep the suggested settings.
 
 If `npm` or `roon-cli` later says "running scripts is disabled on this system", allow scripts for your user account once,
 and confirm with `Y`:
@@ -36,41 +33,34 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ### macOS
 
-Open Terminal from Applications > Utilities. Get Node.js from [nodejs.org](https://nodejs.org/en/download). `git --version`
-offers to install Git when it is missing. If you use Homebrew, `brew install node git` installs both.
+Open Terminal from Applications > Utilities. Get Node.js from [nodejs.org](https://nodejs.org/en/download), or
+with `brew install node` if you use Homebrew.
 
 ### Linux
 
-Install `git` with the package manager of your distribution. Its Node.js is often older than version 22;
-[nodejs.org](https://nodejs.org/en/download) has instructions for a current one.
+The Node.js of your distribution is often older than version 22; [nodejs.org](https://nodejs.org/en/download) has
+instructions for a current one.
 
 If `npm install --global` ends with `EACCES`, npm wants to write to a system folder. Choose a folder in your home directory,
-and run the last installation step again:
+and run the installation again:
 
 ```bash
 npm config set prefix ~/.local
-npm install --global ./packages/cli
+npm install --global https://github.com/Iansung8/roon-cli-kit/releases/latest/download/roon-cli-kit.tgz
 ```
 
 If the shell then does not find `roon-cli`, add `~/.local/bin` to your `PATH`.
 
-### Check both programs
+### Check Node.js
 
-Close the terminal and open a new one, because windows that were already open do not know the new programs. Then type:
+Close the terminal and open a new one, because windows that were already open do not know the new program. Then type:
 
 ```bash
 node --version
-git --version
 ```
 
-Each line answers with a version number. The one of Node.js has to be `v22` or higher. Now go on with
+The answer is a version number, which has to be `v22` or higher. Now go on with
 [step 1 of the installation](../README.md#1-install-the-command).
-
-## Download without Git
-
-On the [project page](https://github.com/Iansung8/roon-cli-kit), choose Code > Download ZIP and extract the file. Open a
-terminal in the extracted folder, the one that contains `package.json`. On Windows, right-click an empty spot in that folder and
-choose "Open in Terminal". Leave out the first two lines of step 1, and go on with `npm ci`.
 
 ## Finding the Core
 
@@ -122,27 +112,13 @@ Repeat the installation on each of them. The configuration file is the same ever
 
 ## Update
 
-Open a terminal and go to the folder of the program. If you did not choose another place, `cd roon-cli-kit` gets you there. Then
-run:
+Run the installation line again. It always gets the latest version:
 
 ```bash
-git pull
-npm ci
-npm run build
+npm install --global https://github.com/Iansung8/roon-cli-kit/releases/latest/download/roon-cli-kit.tgz
 ```
 
-The command `roon-cli` uses the new version right away; `roon-cli --version` shows it.
-
-If you downloaded a ZIP file, download and extract the new one, and open a terminal in the new folder. Run the last three
-lines of step 1 there:
-
-```bash
-npm ci
-npm run build
-npm install --global ./packages/cli
-```
-
-After that, you can delete the old folder.
+`roon-cli --version` shows the version you have. Your configuration file and the run logs stay as they are.
 
 ## Remove
 
@@ -150,6 +126,6 @@ After that, you can delete the old folder.
 npm uninstall --global roon-cli-kit
 ```
 
-Then delete the folder of the program. Your configuration file and the run logs stay on the computer, in `%APPDATA%\roon-cli` on
-Windows and in `~/.config/roon-cli` on other systems. Delete this folder too if you do not need them any more. Without
-the run logs, `log undo` cannot take earlier changes back.
+Your configuration file and the run logs stay on the computer, in `%APPDATA%\roon-cli` on Windows and in
+`~/.config/roon-cli` on other systems. Delete this folder too if you do not need them any more. Without the run logs,
+`log undo` cannot take earlier changes back.

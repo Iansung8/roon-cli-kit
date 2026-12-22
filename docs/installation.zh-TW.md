@@ -3,7 +3,6 @@
 安裝的步驟在 [README](../README.zh-TW.md#自己安裝)。這一頁說明安裝之前要準備什麼，以及裝好之後的事。
 
 - [準備你的系統](#準備你的系統)
-- [不用 Git 下載](#不用-git-下載)
 - [尋找 Core](#尋找-core)
 - [在多台電腦上使用](#在多台電腦上使用)
 - [更新](#更新)
@@ -11,18 +10,17 @@
 
 ## 準備你的系統
 
-`roon-cli` 在終端機裡使用，也就是用打字下指令的視窗，每輸入一行就按 Enter。它需要 Node.js 和 Git 這兩個程式。先照你的系統那一段安裝，再[確認兩個程式](#確認兩個程式)。
+`roon-cli` 在終端機裡使用，也就是用打字下指令的視窗，每輸入一行就按 Enter。它需要 Node.js。先照你的系統那一段安裝，再[確認 Node.js](#確認-nodejs)。
 
 ### Windows
 
-按 Windows 鍵，輸入 `PowerShell`，按 Enter。用下面兩行安裝：
+按 Windows 鍵，輸入 `PowerShell`，按 Enter。用下面這行安裝 Node.js：
 
 ```powershell
 winget install OpenJS.NodeJS.LTS
-winget install Git.Git
 ```
 
-也可以從 [nodejs.org](https://nodejs.org/en/download) 和 [git-scm.com](https://git-scm.com/downloads/win) 下載安裝程式，安裝時保留預設的選項。
+也可以從 [nodejs.org](https://nodejs.org/en/download) 下載安裝程式，安裝時保留預設的選項。
 
 之後執行 `npm` 或 `roon-cli` 時，如果出現「因為這個系統上已停用指令碼執行，所以無法載入……」，再執行一次下面這行，允許你的使用者帳號執行指令碼，詢問時輸入 `Y`：
 
@@ -32,35 +30,30 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ### macOS
 
-從「應用程式 > 工具程式」開啟「終端機」。Node.js 從 [nodejs.org](https://nodejs.org/en/download) 下載。電腦上沒有 Git 時，執行 `git --version` 就會問你要不要安裝。有用 Homebrew 的話，`brew install node git` 可以一次裝好。
+從「應用程式 > 工具程式」開啟「終端機」。Node.js 從 [nodejs.org](https://nodejs.org/en/download) 下載；有用 Homebrew 的話，也可以執行 `brew install node`。
 
 ### Linux
 
-用發行版的套件管理工具安裝 `git`。發行版附的 Node.js 常常比 22 舊，[nodejs.org](https://nodejs.org/en/download) 有安裝新版的方法。
+發行版附的 Node.js 常常比 22 舊，[nodejs.org](https://nodejs.org/en/download) 有安裝新版的方法。
 
-如果 `npm install --global` 出現 `EACCES`，代表 npm 要寫入系統資料夾。改用家目錄裡的資料夾，再執行一次安裝的最後一行：
+如果 `npm install --global` 出現 `EACCES`，代表 npm 要寫入系統資料夾。改用家目錄裡的資料夾，再執行一次安裝：
 
 ```bash
 npm config set prefix ~/.local
-npm install --global ./packages/cli
+npm install --global https://github.com/Iansung8/roon-cli-kit/releases/latest/download/roon-cli-kit.tgz
 ```
 
 之後如果 shell 找不到 `roon-cli`，把 `~/.local/bin` 加進 `PATH`。
 
-### 確認兩個程式
+### 確認 Node.js
 
 關掉終端機，再開一個新的，因為原本開著的視窗還不知道有新程式。然後輸入：
 
 ```bash
 node --version
-git --version
 ```
 
-兩行都會回答版本號，Node.js 的要是 `v22` 以上。接著回到[安裝的步驟 1](../README.zh-TW.md#1-安裝指令)。
-
-## 不用 Git 下載
-
-在[專案頁面](https://github.com/Iansung8/roon-cli-kit)選 Code > Download ZIP，解壓縮。在解壓縮出來、裡面有 `package.json` 的那個資料夾開啟終端機；在 Windows，對著資料夾的空白處按右鍵，選「在終端機中開啟」。步驟 1 的前兩行不用執行，從 `npm ci` 開始。
+它會回答版本號，要是 `v22` 以上。接著回到[安裝的步驟 1](../README.zh-TW.md#1-安裝指令)。
 
 ## 尋找 Core
 
@@ -104,25 +97,13 @@ git --version
 
 ## 更新
 
-開啟終端機，切換到程式的資料夾；如果當初沒有另外選位置，輸入 `cd roon-cli-kit` 就到了。然後執行：
+再執行一次安裝的那一行，它每次都會下載最新版：
 
 ```bash
-git pull
-npm ci
-npm run build
+npm install --global https://github.com/Iansung8/roon-cli-kit/releases/latest/download/roon-cli-kit.tgz
 ```
 
-`roon-cli` 指令會直接使用新版本，用 `roon-cli --version` 可以確認。
-
-如果當初是下載 ZIP，就下載新的 ZIP、解壓縮，在新的資料夾開啟終端機，執行步驟 1 的最後三行：
-
-```bash
-npm ci
-npm run build
-npm install --global ./packages/cli
-```
-
-完成後就可以刪除舊的資料夾。
+用 `roon-cli --version` 可以確認目前的版本。設定檔和紀錄檔都會保留。
 
 ## 移除
 
@@ -130,4 +111,4 @@ npm install --global ./packages/cli
 npm uninstall --global roon-cli-kit
 ```
 
-然後刪除程式的資料夾。設定檔和紀錄檔會留在電腦上，Windows 在 `%APPDATA%\roon-cli`，其他系統在 `~/.config/roon-cli`，不再需要的話也可以刪除這個資料夾。刪掉紀錄檔之後，`log undo` 就不能復原之前的改動。
+設定檔和紀錄檔會留在電腦上，Windows 在 `%APPDATA%\roon-cli`，其他系統在 `~/.config/roon-cli`，不再需要的話也可以刪除這個資料夾。刪掉紀錄檔之後，`log undo` 就不能復原之前的改動。

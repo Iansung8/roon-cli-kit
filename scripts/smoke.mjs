@@ -1,6 +1,6 @@
-// Installs the command the way the README describes, into a temporary prefix, and runs it from another folder.
+// Builds the file that people install, installs it into a temporary prefix, and runs the command from another folder.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -19,7 +19,9 @@ const check = (name, ok, detail = '') => {
 };
 
 try {
-  npm(['install', '--global', '--prefix', quote(prefix), quote('./packages/cli')], root);
+  execFileSync(process.execPath, [join(root, 'scripts', 'package.mjs')], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // Offline with an empty cache: the file has to contain everything.
+  npm(['install', '--global', '--offline', '--cache', quote(join(work, 'cache')), '--prefix', quote(prefix), quote(join(root, 'roon-cli-kit.tgz'))], work);
   const bin = windows ? join(prefix, 'roon-cli.cmd') : join(prefix, 'bin', 'roon-cli');
   check('command is installed', existsSync(bin), bin);
   const env = { ...process.env, ROON_HOST: '', ROON_SERVER_BROKER_ID: '', ROON_CLI_CONFIG: '' };
@@ -35,12 +37,12 @@ try {
   const audit = run('audit', 'duplicates', '--snapshot', quote(example), '--out', 'new-folder/findings.jsonl', '--json');
   check('offline audit creates its output folder', audit.status === 0 && existsSync(join(work, 'new-folder', 'findings.jsonl')), audit.stderr);
 
-  for (const [name, wanted] of [['cli', ['dist/cli/index.js', 'package.json']], ['sdk', ['dist/index.js', 'LICENSE', 'UPSTREAM_DIFF.md']]]) {
-    const [pack] = Object.values(JSON.parse(npm(['pack', '--dry-run', '--json'], join(root, 'packages', name))));
-    const files = pack.files.map((f) => f.path);
-    check(`${name} package has its files`, wanted.every((w) => files.includes(w)), files.join('\n'));
-    check(`${name} package has no sources or tests`, !files.some((f) => /^(src|test)\//.test(f) || f.includes('.test.')), files.join('\n'));
-  }
+  const installed = join(prefix, ...(windows ? [] : ['lib']), 'node_modules', 'roon-cli-kit');
+  check('it does not depend on this folder', !lstatSync(installed).isSymbolicLink(), installed);
+  const files = readdirSync(installed, { recursive: true }).map((f) => f.replaceAll('\\', '/'));
+  const sdk = 'node_modules/@roon-cli-kit/sdk';
+  check('package has its files', ['LICENSE', 'dist/cli/index.js', `${sdk}/dist/index.js`, `${sdk}/LICENSE`, `${sdk}/UPSTREAM_DIFF.md`].every((f) => files.includes(f)), files.join('\n'));
+  check('package has no sources or tests', !files.some((f) => /(^|\/)(src|test)\//.test(f) || f.includes('.test.')), files.join('\n'));
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
