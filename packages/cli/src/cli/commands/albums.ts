@@ -186,7 +186,7 @@ export const albumCommands = [
     details: ['Searches by the title and artist of the album, and shows for every edition how many of your files it can pair and which ones it cannot. The best match comes first. Looking up a release takes the Core about a second, so this can take several.', 'An edition fits completely when all files are paired and the edition has as many tracks as you have files. The confidence is Roon\'s own rating of the match.'],
     options: { edition: { type: 'id', value: '<editionId>', description: 'Start from this release, for example from "release search"' }, 'by-title': byTitle },
     examples: [{ run: 'release editions 1202', note: 'Which edition fits album 1202?' }, { run: 'release editions 1202 --edition 50201', note: 'Compare with a release you looked up yourself' }],
-    returns: '`{ albumId, editions: [{ editionId, title, confidence, trackCount, matched, complete, pairs: [{ trackId, title, metadataTrackId, releaseTitle, basis, reason }] }] }`. A pair has `basis` when the file was paired and `reason` when not',
+    returns: '`{ albumId, editions: [{ editionId, title, confidence, trackCount, matched, complete, pairs: [{ trackId, title, metadataTrackId, releaseTitle, basis, reason }] }] }`. `complete` is `true` when all your files were paired; the edition can still have more tracks, see `trackCount`. A pair has `basis` when the file was paired and `reason` when not',
   }, async (ctx, o, [albumId]) => {
     const { matches, unseen } = await ctx.withCore((s) => findEditions(s.reader, albumId, { editionId: o.edition, byTitle: o['by-title'] }));
     if (unseen) ctx.progress(`The search found ${plural(unseen, 'more release')}. Use "release search" to look for the right one, and pass it with --edition.`);

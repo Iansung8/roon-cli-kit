@@ -198,6 +198,13 @@ Chinese and Japanese become unreadable. Set UTF-8 at the start of the script:
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 ```
 
+The other direction has the same problem: text piped to `batch run --input -` arrives with `?` in place of these letters.
+`roon-cli` refuses such a plan. Save it as a UTF-8 file and use `--input plan.json`, or set the encoding of pipes first:
+
+```powershell
+$OutputEncoding = [Text.Encoding]::UTF8
+```
+
 ### Excel shows wrong characters in a CSV file
 
 Export the file with `--bom`, as in `roon-cli log export --out changes.csv --bom`.

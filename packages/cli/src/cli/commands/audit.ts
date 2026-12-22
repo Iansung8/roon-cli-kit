@@ -94,7 +94,9 @@ export const auditCommands = [
     path: 'batch run', summary: 'Run many changes from a plan file', access: 'write', verified: 'L2', positionals: [],
     details: [
       'Checks all actions of the plan first. If one of them cannot run, nothing is changed. Then the actions run in order, and the first one that fails or whose outcome is unknown stops the rest.',
-      '"audit plan" writes such files, and you can write them yourself: see [plan files](data-formats.md#plan-files).',
+      '"audit plan" writes such files, and you can write them yourself: see [plan files](data-formats.md#plan-files). A plan is JSON, for example:',
+      '`{"schemaVersion":1,"actions":[{"type":"track.rename","items":[{"trackId":"2101","title":"Renamed"}]}]}`',
+      'To get the action for any other change, run its command with `--dry-run --json` and copy `action` from the output into `actions`.',
     ],
     examples: [{ run: 'batch run --input plan.json --dry-run', note: 'See what every action would change' }, { run: 'batch run --input plan.json', note: 'Run them' }],
     returns: 'one [execution record](data-formats.md#execution-record) per line, for every action that was reached',

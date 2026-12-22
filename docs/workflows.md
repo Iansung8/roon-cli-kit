@@ -344,7 +344,8 @@ $ roon-cli batch run --input rename.json
 ```
 
 Such files can hold other changes as well: [Plan files](data-formats.md#plan-files) lists all of them. Agents and scripts can
-pass the same content without a file: `batch run --input -` reads it from stdin.
+pass the same content without a file: `batch run --input -` reads it from stdin. In Windows PowerShell, use a file, because its
+pipes [damage](troubleshooting.md#wrong-characters-in-powershell-scripts) letters such as é or 夜.
 
 ## Build a playlist
 

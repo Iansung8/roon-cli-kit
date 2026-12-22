@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseCommandArgs } from '../src/cli/args';
-import { GLOBAL_OPTIONS } from '../src/cli/help';
+import { GLOBAL_OPTIONS, commandHelp } from '../src/cli/help';
 import { COMMANDS, findCommand } from '../src/cli/registry';
 import { ACTION_TYPES, parseConfig, parsePlan } from '../src/domain/validate';
 import { REASON_CODES } from '../src/domain/contracts';
@@ -85,7 +85,12 @@ function section(anchor: string): string {
 const keysOf = (value: unknown): string[] => (Array.isArray(value) ? value.flatMap(keysOf)
   : value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
 
-test('every member of the JSON output is documented', async () => {
+test('the plan in the help is valid', () => {
+  const [example] = /\{"schemaVersion".*\]\}/.exec(commandHelp(findCommand(['batch', 'run'])!.command).replaceAll(/\n +/g, ' '))!;
+  expect(parsePlan(JSON.parse(example)).actions).toHaveLength(1);
+});
+
+test('every member of the JSON output is documented, on the page and in the help', async () => {
   const missing: string[] = [];
   for (const c of COMMANDS) {
     const run = exampleSession();
@@ -101,6 +106,8 @@ test('every member of the JSON output is documented', async () => {
       // The action and the states in a record have the members of the plan action and the objects they describe.
       const own = 'runId' in document ? Object.keys(document) : keysOf(document);
       missing.push(...own.filter((k) => !new RegExp(`\\b${k}\\b`).test(text)).map((k) => `${c.path}: ${k}`));
+      const help = commandHelp(c);
+      missing.push(...own.filter((k) => !new RegExp(`\\b${k}\\b`).test(help)).map((k) => `${c.path} --help: ${k}`));
     }
   }
   expect([...new Set(missing)]).toEqual([]);

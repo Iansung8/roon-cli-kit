@@ -695,7 +695,7 @@ $ roon-cli release editions 1202
 50201  Paper Lanterns  2/2 files paired, edition has 2 tracks, confidence 100
 ```
 
-With `--json`: `{ albumId, editions: [{ editionId, title, confidence, trackCount, matched, complete, pairs: [{ trackId, title, metadataTrackId, releaseTitle, basis, reason }] }] }`. A pair has `basis` when the file was paired and `reason` when not.
+With `--json`: `{ albumId, editions: [{ editionId, title, confidence, trackCount, matched, complete, pairs: [{ trackId, title, metadataTrackId, releaseTitle, basis, reason }] }] }`. `complete` is `true` when all your files were paired; the edition can still have more tracks, see `trackCount`. A pair has `basis` when the file was paired and `reason` when not.
 
 ## Playlist
 
@@ -1518,7 +1518,11 @@ roon-cli batch run --input <file|-> [options]
 
 Checks all actions of the plan first. If one of them cannot run, nothing is changed. Then the actions run in order, and the first one that fails or whose outcome is unknown stops the rest.
 
-[`audit plan`](#audit-plan) writes such files, and you can write them yourself: see [plan files](data-formats.md#plan-files).
+[`audit plan`](#audit-plan) writes such files, and you can write them yourself: see [plan files](data-formats.md#plan-files). A plan is JSON, for example:
+
+`{"schemaVersion":1,"actions":[{"type":"track.rename","items":[{"trackId":"2101","title":"Renamed"}]}]}`
+
+To get the action for any other change, run its command with `--dry-run `--json`` and copy `action` from the output into `actions`.
 
 | Argument or option | Meaning |
 |---|---|

@@ -37,6 +37,18 @@ export const parameters = (c: Command): [string, string][] => [
   ...Object.entries(c.options).map(([n, s]): [string, string] => [optionLabel(n, s), `${s.description}${s.required ? ' (required)' : ''}`]),
 ];
 
+/** Members of the objects that JSON output consists of, so that the help is enough to read it. Keys are sections of docs/data-formats.md. */
+const SHAPES: Record<string, string> = {
+  album: '{ albumId, title, artist, source, identified, editionId, favorite, duplicateOfAlbumId, format: { description, sampleRate, bitDepth, channels }, versions: [{ albumId, title, trackCount, duplicateOfAlbumId }], folders, localFolders, tracks: [{ trackId, title, disc, trackNumber, seconds, path, metadataTrackId, titleEdit, editedFields, editDigest }] }',
+  playlist: '{ playlistId, name, description, trackCount, folderPath, kind, deletable, profileId }',
+  'playlist-entry': '{ itemId, trackId, title, albumId, albumTitle, source, libraryTrackId }',
+  output: '{ outputId, name, device, available, state, groupSize, nowPlaying: { title, trackId, queueItemId }, volume: { scale, value, min, max, step } }. The scale is db, number, or none when the volume is fixed.',
+  'playback-result': '{ schemaVersion, output, steps: [{ step, requested, status, message }], before, after }. The status is verified, unverified or failed; before and after are outputs.',
+  'execution-record': '{ schemaVersion, status, action, before, after, inverse, inverseState, warnings, error: { code, message }, dryRun, verification, rpcStatus, runId, planId, actionIndex, actionCount, seq, command, coreId, coreBuild, startedAt, finishedAt }. The status is verified, unchanged, queued, planned (dry run), failed, partial or outcome_unknown. Members that do not apply are left out, such as after in a dry run.',
+  findings: '{ kind, title, reasonCodes, albumIds, assignments, keepAlbumId, hideAlbumIds, trackMatches, unmatchedTrackIds }, depending on the kind.',
+};
+const RECORD = 'an [execution record](data-formats.md#execution-record)';
+
 const DOCS = 'Workflows and data formats: https://github.com/Iansung8/roon-cli-kit/tree/main/docs';
 const plain = (markdown: string) => markdown.replace(/\[([^[\]]+)\]\(([^)]+)\)/g, '$1').replaceAll('`', '');
 const indent = (s: string) => s.split('\n').map((l) => (l ? `  ${l}` : l)).join('\n');
@@ -49,13 +61,16 @@ const globalOptions = () => indent(table(Object.entries(GLOBAL_OPTIONS).map(([n,
 
 export function commandHelp(c: Command): string {
   const rows = parameters(c);
+  const returns = c.returns ?? RECORD;
+  const sections = [...returns.matchAll(/data-formats\.md#([a-z-]+)/g)].map((m) => m[1]);
+  const shapes = [...sections, ...(sections.includes('playback-result') ? ['output'] : [])].flatMap((s) => (s in SHAPES ? [`${s.replace('-', ' ')}: ${SHAPES[s]}`] : []));
   const experimental = isExperimental(c) ? ['Experimental: not yet verified against a live Core.'] : [];
   return [
     `${c.summary}.`, '', `Usage: ${usageLine(c)}`,
     ...[...(c.details ?? []), ...experimental].flatMap((d) => ['', wrap(plain(d))]),
     ...(rows.length ? ['', 'Arguments and options:', indent(table(rows))] : []),
     '', 'Examples:', ...c.examples.map((e) => `  roon-cli ${e.run}\n      ${e.note}`),
-    '', 'With --json:', indent(wrap(plain(c.returns ?? 'an execution record: status, before, after, error and more'))),
+    '', 'With --json:', indent(wrap(plain(returns))), ...shapes.map((s) => indent(wrap(s))),
     '', 'Global options:', globalOptions(), '', DOCS,
   ].join('\n');
 }
@@ -72,6 +87,7 @@ export function overview(): string {
   return [
     'Edit your Roon library, manage playlists and control playback.', '', 'Usage: roon-cli <command> [options]', '', 'Commands:', list(COMMANDS), '',
     MARKS, '', 'Global options:', globalOptions(), '', 'Exit codes:', indent(table(EXIT_CODES)), '',
+    'With --json, a command that cannot start or only reads reports a problem as { error: { code, message }, exitCode }.', '',
     'Run "roon-cli <command> --help" for details and examples.', DOCS,
   ].join('\n');
 }

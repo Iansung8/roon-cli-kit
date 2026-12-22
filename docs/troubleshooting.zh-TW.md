@@ -181,6 +181,12 @@ roon-cli backup create; if ($?) { roon-cli batch run --input plan.json }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 ```
 
+反方向也有同樣的問題：用管線把文字傳給 `batch run --input -`，這些字會變成 `?`，`roon-cli` 會拒絕這種計畫。把計畫存成 UTF-8 檔案，用 `--input plan.json` 讀取，或先設定管線的編碼：
+
+```powershell
+$OutputEncoding = [Text.Encoding]::UTF8
+```
+
 ### Excel 開啟 CSV 檔出現亂碼
 
 匯出時加上 `--bom`，例如 `roon-cli log export --out changes.csv --bom`。

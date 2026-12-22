@@ -114,7 +114,20 @@ export class Context {
 
   readPlan(source: string): PlanV1 {
     const at = source === '-' ? 'stdin' : source;
-    return parsePlan(parseJson(source === '-' ? this.io.readStdin() : readText(source), at), at);
+    return parsePlan(parseJson(source === '-' ? this.stdin() : readText(source), at), at);
+  }
+
+  /**
+   * Text from stdin. Windows PowerShell replaces every character outside of ASCII with a question mark when it pipes text to a
+   * program, and a title damaged like this must not get into the library.
+   */
+  private stdin(): string {
+    const text = this.io.readStdin().replace(/^\uFEFF/, '');
+    // eslint-disable-next-line no-control-regex
+    if (/\?\?/.test(text) && /^[\x00-\x7f]*$/.test(text)) {
+      throw new UsageError('The text from stdin contains "??". Windows PowerShell does this to letters such as é or 夜 in a pipe. Save the plan as a UTF-8 file and name it with --input.', 'invalid_input');
+    }
+    return text;
   }
 
   /** A path fragment meant for the Core, unless the shell has already rewritten it. */

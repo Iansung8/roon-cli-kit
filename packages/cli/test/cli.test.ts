@@ -39,6 +39,23 @@ function setup() {
   return { core, run, connects: () => connects };
 }
 
+describe('a plan from stdin', () => {
+  const plan = (title: string) => JSON.stringify({ schemaVersion: 1, actions: [{ type: 'track.rename', items: [{ trackId: '101', title }] }] });
+
+  test('is read with or without a byte order mark', async () => {
+    const t = setup();
+    expect((await t.run(['batch', 'run', '--input', '-', '--dry-run'], `\uFEFF${plan('夜の庭 ??')}`)).out).toContain('-> 夜の庭 ??');
+    expect((await t.run(['batch', 'run', '--input', '-', '--dry-run'], plan('Why?'))).code).toBe(0);
+  });
+
+  test('is refused when the shell has replaced its letters with question marks', async () => {
+    const t = setup();
+    const r = await t.run(['batch', 'run', '--input', '-', '--json'], plan('???'));
+    expect([r.code, (r.json().error as { code: string }).code]).toEqual([ExitCode.Usage, 'invalid_input']);
+    expect(t.connects()).toBe(0);
+  });
+});
+
 describe('core discover --save', () => {
   const found = (host: string, brokerId = CORE_ID) => ({ name: 'Server', host, port: 9332, version: '2.0', brokerId });
   const userFile = () => configCandidates({ cwd: dir, home: dir, hostname: 'test', platform: process.platform, env: {} })[1].path;

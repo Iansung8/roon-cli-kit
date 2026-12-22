@@ -320,7 +320,7 @@ $ roon-cli batch run --input rename.json
   run 00000000-0000-4000-8000-000000000002
 ```
 
-這種檔案也能寫其他改動，完整清單見 [Plan files](data-formats.md#plan-files)（英文）。Agent 和腳本可以不用檔案，直接把同樣的內容傳給 `batch run --input -`，它會從 stdin 讀取。
+這種檔案也能寫其他改動，完整清單見 [Plan files](data-formats.md#plan-files)（英文）。Agent 和腳本可以不用檔案，直接把同樣的內容傳給 `batch run --input -`，它會從 stdin 讀取。在 Windows PowerShell 請用檔案，因為它的管線會把中文、日文[變成問號](troubleshooting.zh-TW.md#powershell-腳本裡的中文變成亂碼)。
 
 ## 建立播放清單
 
