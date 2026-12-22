@@ -1,6 +1,6 @@
 # 安裝說明
 
-安裝的四個步驟在 [README](../README.zh-TW.md#自己安裝)。這一頁說明安裝之前要準備什麼，以及裝好之後的事。
+安裝的步驟在 [README](../README.zh-TW.md#自己安裝)。這一頁說明安裝之前要準備什麼，以及裝好之後的事。
 
 - [準備你的系統](#準備你的系統)
 - [不用 Git 下載](#不用-git-下載)
@@ -64,9 +64,9 @@ git --version
 
 ## 尋找 Core
 
-`core discover` 會搜尋這台電腦連接的所有網路，列出找到的每一台 Core。
+`core discover` 會搜尋這台電腦連接的所有網路，列出找到的每一台 Core。加上 `--save` 還會把 Core 寫進設定檔。
 
-| 欄位 | 意思 | 寫進 `roon-cli.json` 的位置 |
+| 欄位 | 意思 | 在 `roon-cli.json` 裡的名稱 |
 |---|---|---|
 | `name` | Core 的名稱，和 Roon 裡的一樣 | |
 | `host` | Core 的 IP 位址 | `core.host` |
@@ -82,7 +82,7 @@ git --version
 3. 直接指定 Core 的 IP 位址。Core 在另一個網路時一定要這樣做，例如從外面用 VPN 連回家，因為搜尋傳不到那裡：
 
    ```bash
-   roon-cli core discover --host 192.0.2.10
+   roon-cli core discover --host 192.0.2.10 --save
    ```
 
 4. 還是沒有回應的話，多半是被防火牆擋住。先檢查執行 Core 的那台機器，例如 NAS 的防火牆設定。要放行兩個埠：搜尋用的 UDP 9003，和其他指令用的 TCP 9332。
@@ -96,7 +96,7 @@ git --version
 
 ### 位址改變時
 
-很多路由器會不定時換發新的 IP 位址，這時 `roon-cli` 會說連不上 Core。重新執行 `core discover`，更新 `host` 就好，broker ID 不會變。想避免這種情況，可以在路由器設定讓 Core 一直用同一個位址，這個功能通常叫「DHCP 保留」或「固定 IP 分配」。
+很多路由器會不定時換發新的 IP 位址，這時 `roon-cli` 會說連不上 Core。重新執行 `roon-cli core discover --save`，它會更新設定檔裡的位址。想避免這種情況，可以在路由器設定讓 Core 一直用同一個位址，這個功能通常叫「DHCP 保留」或「固定 IP 分配」。
 
 ## 在多台電腦上使用
 

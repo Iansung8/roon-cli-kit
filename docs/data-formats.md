@@ -255,7 +255,9 @@ such as renaming a track twice, is therefore refused with `depends_on_earlier_ac
 | Code | Meaning | What to do |
 |---|---|---|
 | `usage` | Wrong command, option or argument | See the message and `--help` |
-| `no_config` | No Core is configured | See [Configuration](configuration.md) |
+| `no_config` | No Core is configured | Run `core discover --save` |
+| `several_cores` | Several Cores answered, so none was saved | Choose one with `--host` |
+| `config_exists` | The configuration file is for another Core | Name a new file with `--config`, or delete the old one |
 | `invalid_input` | A file does not have the expected format | The message names the place in the file |
 | `unreadable_file`, `write_failed` | A file cannot be read or written | Check the path and the permissions |
 | `output_exists`, `output_is_input` | The output file is already in use | Choose another file |

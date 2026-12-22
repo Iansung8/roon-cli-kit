@@ -86,7 +86,7 @@ roon-cli playlist play "Evening" --output "Desk"   # 在指定的輸出裝置播
 
 如果你有能在電腦上執行指令的 AI agent，例如 Claude Code 或 Codex，把這段話貼給它：
 
-> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli，程式放在我的使用者資料夾。找出我的 Roon Core，寫好設定檔，再把 templates/AGENTS.example.md 的內容加進你的指示檔。完成後列出我曲庫裡的幾張專輯，確認可以使用。
+> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli，程式放在我的使用者資料夾。找出我的 Roon Core 並存好設定，再把 templates/AGENTS.example.md 的內容加進你的指示檔。完成後列出我曲庫裡的幾張專輯，確認可以使用。
 
 電腦上沒有 Node.js 或 Git 的話，請它一起裝好。看到自己的專輯，就代表可以用了。
 
@@ -122,58 +122,30 @@ $ roon-cli --version
 0.1.0
 ```
 
-#### 2. 找出 Core 的位址和 broker ID
+#### 2. 找出你的 Core
 
-`roon-cli` 需要兩個值才能連線：
-
-- **位址**（`host`）：執行 Core 的那台機器的 IP 位址。
-- **Broker ID**：識別這台 Core 的 32 個字元。`roon-cli` 每次連線都會核對，指令不會送到別台 Core。
-
-一個指令就能查到兩個值：
+這個指令會在網路上找出 Core，並把連線需要的資料寫進設定檔：
 
 ```console
-$ roon-cli core discover
+$ roon-cli core discover --save
 name       Music Server
 host       192.0.2.10
 version    2.76 (build 1736) production
 broker id  00112233445566778899aabbccddeeff
+Saved to ~/.config/roon-cli/roon-cli.json
 ```
 
-有多台 Core 時會全部列出，用 `name` 分辨，也就是 Roon 裡顯示的 Core 名稱。
+它寫進設定檔的是兩個值：
 
-顯示 `No Core answered` 時，通常是 Core 沒開，或在另一個網路，例如要經過 VPN。這時直接指定 Core 的 IP 位址：`roon-cli core discover --host 192.0.2.10`。IP 位址去哪裡查，見[尋找 Core](docs/installation.zh-TW.md#尋找-core)。
+- **位址**（`host`）：執行 Core 的那台機器的 IP 位址。
+- **Broker ID**（`broker id`）：識別這台 Core 的 32 個字元。`roon-cli` 每次連線都會核對，指令不會送到別台 Core。
 
-#### 3. 建立設定檔
+最後一行是設定檔的位置，在 Windows 是 `%APPDATA%\roon-cli\roon-cli.json`。想自己寫或改其他設定，見[設定](docs/configuration.zh-TW.md)。
 
-兩個值都寫在名為 `roon-cli.json` 的檔案，放在你的使用者帳號的設定資料夾。
+- **有多台 Core 時**，會全部列出，但不會存檔。看 `name` 找出你要的那台（就是 Roon 裡顯示的 Core 名稱），再用它的位址存檔：`roon-cli core discover --host 192.0.2.10 --save`。
+- **顯示 `No Core answered` 時**，通常是 Core 沒開，或在另一個網路，例如要經過 VPN。這時一樣用 `--host` 指定 Core 的 IP 位址。IP 位址去哪裡查，見[尋找 Core](docs/installation.zh-TW.md#尋找-core)。
 
-Windows 在 PowerShell 執行下面兩行。記事本問要不要建立新檔案時，選「是」：
-
-```powershell
-New-Item -ItemType Directory -Force "$env:APPDATA\roon-cli"
-notepad "$env:APPDATA\roon-cli\roon-cli.json"
-```
-
-macOS 和 Linux：
-
-```bash
-mkdir -p ~/.config/roon-cli
-nano ~/.config/roon-cli/roon-cli.json
-```
-
-貼上這段內容，把 `host` 和 `brokerId` 後面的值換成你查到的，然後存檔。引號、逗號和大括號都要保留：
-
-```json
-{
-  "schemaVersion": 1,
-  "core": {
-    "host": "192.0.2.10",
-    "brokerId": "00112233445566778899aabbccddeeff"
-  }
-}
-```
-
-#### 4. 確認連線
+#### 3. 確認連線
 
 ```console
 $ roon-cli album list --limit 3

@@ -343,7 +343,8 @@ $ roon-cli batch run --input rename.json
   run 00000000-0000-4000-8000-000000000002
 ```
 
-Such files can hold other changes as well: [Plan files](data-formats.md#plan-files) lists all of them.
+Such files can hold other changes as well: [Plan files](data-formats.md#plan-files) lists all of them. Agents and scripts can
+pass the same content without a file: `batch run --input -` reads it from stdin.
 
 ## Build a playlist
 

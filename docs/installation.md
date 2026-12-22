@@ -1,6 +1,6 @@
 # Installation help
 
-The [README](../README.md#install-it-yourself) has the four steps of the installation. This page helps with what comes before and
+The [README](../README.md#install-it-yourself) has the steps of the installation. This page helps with what comes before and
 after them.
 
 - [Prepare your system](#prepare-your-system)
@@ -74,9 +74,10 @@ choose "Open in Terminal". Leave out the first two lines of step 1, and go on wi
 
 ## Finding the Core
 
-`core discover` searches all networks your computer is connected to, and lists every Core it finds.
+`core discover` searches all networks your computer is connected to, and lists every Core it finds. With `--save` it
+also writes the Core into the configuration file.
 
-| Line | Meaning | Goes into `roon-cli.json` as |
+| Line | Meaning | Name in `roon-cli.json` |
 |---|---|---|
 | `name` | Name of the Core, as in Roon | |
 | `host` | IP address of the Core | `core.host` |
@@ -94,7 +95,7 @@ first. You can put any other address of it into `host`; the broker id is the sam
    to your home through a VPN, because the search does not get there:
 
    ```bash
-   roon-cli core discover --host 192.0.2.10
+   roon-cli core discover --host 192.0.2.10 --save
    ```
 
 4. If there is still no answer, a firewall is probably in the way. Look at the machine that runs the Core first, for example
@@ -110,8 +111,8 @@ first. You can put any other address of it into `host`; the broker id is the sam
 
 ### When the address changes
 
-Many routers hand out a new address now and then. `roon-cli` then reports that it cannot connect. Run `core discover` again
-and update `host`; the broker id stays the same. To avoid this, let your router always give the Core the same address, which
+Many routers hand out a new address now and then. `roon-cli` then reports that it cannot connect. Run
+`roon-cli core discover --save` again, which updates the address in the configuration file. To avoid this, let your router always give the Core the same address, which
 is usually called DHCP reservation or static lease.
 
 ## Use it on several computers

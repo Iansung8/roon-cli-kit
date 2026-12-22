@@ -46,9 +46,14 @@ Usually Node.js is too old. `node --version` has to show 22 or higher.
 
 ### No Core configured
 
-No configuration file was found. Check that it is named `roon-cli.json` and is in one of the
-[places that are searched](configuration.md#where-the-file-is-looked-up). Windows Explorer hides file name extensions, so a
-file shown as `roon-cli.json` may really be named `roon-cli.json.txt`. This shows the full names:
+No configuration file was found. This finds your Core and creates the file:
+
+```bash
+roon-cli core discover --save
+```
+
+If you wrote the file yourself, check its name and [place](configuration.md#where-the-file-is-looked-up). Windows Explorer hides
+file name extensions, so a file shown as `roon-cli.json` may really be named `roon-cli.json.txt`. This shows the full names:
 
 ```powershell
 Get-ChildItem "$env:APPDATA\roon-cli"
@@ -62,7 +67,7 @@ Rename-Item "$env:APPDATA\roon-cli\roon-cli.json.txt" roon-cli.json
 
 ### ... is not valid JSON
 
-Open the file again and compare it with the [example](../README.md#3-create-the-configuration-file). On Windows:
+Open the file again and compare it with the [examples](configuration.md). On Windows:
 
 ```powershell
 notepad "$env:APPDATA\roon-cli\roon-cli.json"
@@ -87,14 +92,20 @@ reasons.
 This message can take a minute to appear. Check these points in order:
 
 1. Is the Core running, and can the Roon app connect to it?
-2. Is the address still right? Run `roon-cli core discover` and compare `host` with the configuration.
+2. Is the address still right? `roon-cli core discover --save` looks for the Core and updates the address.
 3. Is a backup running? The Core disconnects everyone until it is done.
 4. Does a firewall block TCP port 9332 of the Core?
 
 ### ... does not have the configured broker id
 
-Another Core uses this address now, or `brokerId` contains the id of another one. Run `roon-cli core discover`, and update both
-`host` and `brokerId`.
+Another Core uses this address now, or `brokerId` contains the id of another one. `roon-cli core discover` lists the Cores with
+their addresses and ids. If yours only has a new address, `roon-cli core discover --host <address> --save` updates it.
+
+### ... is for another Core
+
+`--save` does not replace the settings of one Core with those of another. Delete the file that the message names if you no
+longer need it, or keep both: `roon-cli core discover --save --config second.json` writes a new file.
+[Several Cores](configuration.md#several-cores) shows how to use it.
 
 ### The Core did not send ..., or ... did not arrive
 

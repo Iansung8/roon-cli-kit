@@ -104,7 +104,7 @@ be on the same network. The Core has to be running and logged in to your Roon ac
 If you have an AI agent that can run commands on your computer, such as Claude Code or Codex, paste this:
 
 > Install roon-cli for me as described at https://github.com/Iansung8/roon-cli-kit, and put the program into my user folder.
-> Find my Roon Core, write the configuration file, and add the content of templates/AGENTS.example.md to your instructions.
+> Find my Roon Core and save the configuration, and add the content of templates/AGENTS.example.md to your instructions.
 > Then list a few albums from my library to check that it works.
 
 If Node.js or Git is missing on your computer, ask it to install them too. When you see your own albums, it is ready.
@@ -149,62 +149,34 @@ $ roon-cli --version
 0.1.0
 ```
 
-#### 2. Find the address and broker id of your Core
+#### 2. Find your Core
 
-`roon-cli` needs two values to connect:
+This command finds the Core on your network, and writes what is needed to connect into the configuration file:
+
+```console
+$ roon-cli core discover --save
+name       Music Server
+host       192.0.2.10
+version    2.76 (build 1736) production
+broker id  00112233445566778899aabbccddeeff
+Saved to ~/.config/roon-cli/roon-cli.json
+```
+
+Two values go into the file:
 
 - **Address** (`host`): the IP address of the machine that runs the Core.
 - **Broker id**: 32 characters that identify the Core. `roon-cli` compares them on every connection, so a command
   never reaches the wrong Core.
 
-One command finds both:
+The last line is the place of the configuration file. On Windows it is `%APPDATA%\roon-cli\roon-cli.json`.
+[Configuration](docs/configuration.md) explains how to write it yourself, and all other settings.
 
-```console
-$ roon-cli core discover
-name       Music Server
-host       192.0.2.10
-version    2.76 (build 1736) production
-broker id  00112233445566778899aabbccddeeff
-```
+- **With several Cores**, all of them are listed and nothing is saved. Find yours by `name`, which is the name you see in
+  Roon, and save it by its address: `roon-cli core discover --host 192.0.2.10 --save`.
+- **`No Core answered`** usually means that the Core is off or in another network, for example behind a VPN. Use `--host`
+  with its IP address in that case too. [Finding the Core](docs/installation.md#finding-the-core) explains where to look it up.
 
-With several Cores, all of them are listed. Tell them apart by `name`, which is the name you see in Roon.
-
-`No Core answered` usually means that the Core is off or in another network, for example behind a VPN. In that case, ask it
-directly by its IP address: `roon-cli core discover --host 192.0.2.10`.
-[Finding the Core](docs/installation.md#finding-the-core) explains where to look up the address.
-
-#### 3. Create the configuration file
-
-Both values go into a file named `roon-cli.json`. Create it in the configuration folder of your user account.
-
-Windows, in PowerShell. Answer "Yes" when Notepad asks whether to create the file:
-
-```powershell
-New-Item -ItemType Directory -Force "$env:APPDATA\roon-cli"
-notepad "$env:APPDATA\roon-cli\roon-cli.json"
-```
-
-macOS and Linux:
-
-```bash
-mkdir -p ~/.config/roon-cli
-nano ~/.config/roon-cli/roon-cli.json
-```
-
-Paste this. Replace the two values after `host` and `brokerId` with the ones you found, keep all quotes, commas and
-braces, and save the file:
-
-```json
-{
-  "schemaVersion": 1,
-  "core": {
-    "host": "192.0.2.10",
-    "brokerId": "00112233445566778899aabbccddeeff"
-  }
-}
-```
-
-#### 4. Check the connection
+#### 3. Check the connection
 
 ```console
 $ roon-cli album list --limit 3

@@ -4,11 +4,11 @@ import { Executor, RunRequest, Step, exitCodeFor } from '../application/executor
 import { Clock, CoreSession } from '../application/ports';
 import { DiscoveredCore, discoverCores } from '../adapters/roon/discovery';
 import { RoonSession } from '../adapters/roon/session';
-import { parseJson, readText, toJson } from '../artifacts/files';
+import { parseJson, readText, toJson, writeFile } from '../artifacts/files';
 import { FileRunLog, FileWriteLock } from '../artifacts/runs';
 import { ConfigV1, ExecutionRecordV1, PlanV1 } from '../domain/contracts';
 import { Environment, ResolvedConfig, configCandidates, resolveConfig, resolveDataDir } from '../domain/config';
-import { ExitCode, UsageError, messageOf } from '../domain/errors';
+import { ExitCode, PreconditionError, UsageError, messageOf } from '../domain/errors';
 import { msysPrefix } from '../domain/paths';
 import { parseAction, parseConfig, parsePlan } from '../domain/validate';
 import { renderRecord } from './render/records';
@@ -63,6 +63,26 @@ export class Context {
 
   get config(): ResolvedConfig {
     return resolveConfig(this.environment, this.configFile(), this.globals.dataDir);
+  }
+
+  /**
+   * Put the address of a Core into the configuration file in use, or into a new one in the configuration folder of the
+   * user. Everything else in the file stays. Returns the path.
+   */
+  saveCore({ host, brokerId }: { host: string; brokerId: string }): string {
+    const candidates = configCandidates(this.environment, this.globals.config);
+    const existing = candidates.find((c) => fs.existsSync(c.path));
+    const file = (existing ?? candidates[candidates.length - 1]).path;
+    let content: object = { schemaVersion: 1, core: { host, brokerId } };
+    if (existing) {
+      const old = parseJson(readText(file), file) as ConfigV1;
+      if (parseConfig(old, file).core.brokerId !== brokerId) {
+        throw new PreconditionError('config_exists', `${file} is for another Core. Name a new file with --config, or delete this one first.`);
+      }
+      content = { ...old, core: { ...old.core, host } };
+    }
+    writeFile(file, `${toJson(content, 2)}\n`);
+    return file;
   }
 
   /** The configuration if there is one; offline commands work without. */

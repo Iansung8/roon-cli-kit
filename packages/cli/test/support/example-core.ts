@@ -68,6 +68,7 @@ export function exampleSession(): (argv: string[]) => Promise<string> {
     await main(argv, { cwd: dir, home: dir, hostname: 'test', platform: process.platform, env: { ROON_HOST: '192.0.2.10', ROON_SERVER_BROKER_ID: CORE_ID } }, {
       out: (s) => out.push(s), err: () => undefined, readStdin: () => '',
     }, VERSION, { clock: core.clock, connect: () => Promise.resolve(core), newId, discover });
-    return out.join('\n');
+    // The path of the configuration file, as it is for a reader.
+    return out.join('\n').replaceAll(path.join(dir, 'roon-cli.json'), '~/.config/roon-cli/roon-cli.json');
   };
 }

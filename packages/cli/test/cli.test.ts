@@ -7,6 +7,7 @@ import { COMMANDS } from '../src/cli/registry';
 import { main } from '../src/cli/main';
 import { lineWriter } from '../src/cli/output';
 import { displayWidth } from '../src/cli/render/table';
+import { configCandidates } from '../src/domain/config';
 import { ExecutionRecordV1 } from '../src/domain/contracts';
 import { ExitCode } from '../src/domain/errors';
 import { parseFinding, parsePlan } from '../src/domain/validate';
@@ -37,6 +38,47 @@ function setup() {
   };
   return { core, run, connects: () => connects };
 }
+
+describe('core discover --save', () => {
+  const found = (host: string, brokerId = CORE_ID) => ({ name: 'Server', host, port: 9332, version: '2.0', brokerId });
+  const userFile = () => configCandidates({ cwd: dir, home: dir, hostname: 'test', platform: process.platform, env: {} })[1].path;
+  const discover = async (cores: ReturnType<typeof found>[], ...args: string[]) => {
+    const out: string[] = [];
+    const code = await main(['core', 'discover', '--json', ...args], { cwd: dir, home: dir, hostname: 'test', platform: process.platform, env: {} }, {
+      out: (s) => out.push(s), err: () => undefined, readStdin: () => '',
+    }, '0.0.0', { discover: () => Promise.resolve(cores) });
+    return { code, ...JSON.parse(out.join('')) as { savedTo: string | null; error?: { code: string } } };
+  };
+  const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
+
+  test('creates a file in the configuration folder of the user, which commands then use', async () => {
+    expect(await discover([found('192.0.2.10')])).toMatchObject({ code: 0, savedTo: null });
+    expect(fs.existsSync(userFile())).toBe(false);
+    expect(await discover([found('192.0.2.10')], '--save')).toMatchObject({ code: 0, savedTo: userFile() });
+    expect(read(userFile())).toEqual({ schemaVersion: 1, core: { host: '192.0.2.10', brokerId: CORE_ID } });
+    expect((await setup().run(['album', 'list'], '', {})).code).toBe(0);
+  });
+
+  test('updates the address in the file in use and keeps the other settings', async () => {
+    const file = path.join(dir, 'roon-cli.json');
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, core: { host: '192.0.2.1', brokerId: CORE_ID.toUpperCase(), profileId: '0a0b0c' }, versions: { preferFolders: ['Rips'] } }));
+    expect(await discover([found('192.0.2.10')], '--save')).toMatchObject({ code: 0, savedTo: file });
+    expect(read(file)).toEqual({ schemaVersion: 1, core: { host: '192.0.2.10', brokerId: CORE_ID.toUpperCase(), profileId: '0a0b0c' }, versions: { preferFolders: ['Rips'] } });
+    expect(fs.existsSync(userFile())).toBe(false);
+  });
+
+  test('leaves the file alone when it is not clear what to save', async () => {
+    const file = path.join(dir, 'other.json');
+    const other = '99'.repeat(16);
+    expect(await discover([], '--save')).toMatchObject({ code: 1, savedTo: null });
+    expect(await discover([found('192.0.2.10'), found('192.0.2.11', other)], '--save')).toMatchObject({ code: 1, error: { code: 'several_cores' } });
+    expect(fs.existsSync(userFile())).toBe(false);
+    expect(await discover([found('192.0.2.10')], '--save', '--config', file)).toMatchObject({ code: 0, savedTo: file });
+    const before = fs.readFileSync(file, 'utf8');
+    expect(await discover([found('192.0.2.11', other)], '--save', '--config', file)).toMatchObject({ code: 1, error: { code: 'config_exists' } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+});
 
 describe('usage errors never connect', () => {
   test.each([

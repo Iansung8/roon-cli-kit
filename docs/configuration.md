@@ -1,7 +1,8 @@
 # Configuration
 
-`roon-cli` reads its settings from a file named `roon-cli.json`. The [installation](../README.md#install-it-yourself) shows how to find
-the two required values and create the file. This page describes everything else.
+`roon-cli` reads its settings from a file named `roon-cli.json`. `roon-cli core discover --save` creates it, as described in
+the [installation](../README.md#install-it-yourself). You only need this page to change other settings, or to write the file
+yourself.
 
 - [Where the file is looked up](#where-the-file-is-looked-up)
 - [All settings](#all-settings): [profile](#profile), [path mappings](#path-mappings),
@@ -17,7 +18,18 @@ In paths, write `/`, or `\\` for each backslash. To open the file on Windows:
 notepad "$env:APPDATA\roon-cli\roon-cli.json"
 ```
 
-The examples on this page show the whole file, so you can see where a setting belongs.
+This is the smallest file that works. The other examples on this page show the whole file too, so you can see where a setting
+belongs.
+
+```json
+{
+  "schemaVersion": 1,
+  "core": {
+    "host": "192.0.2.10",
+    "brokerId": "00112233445566778899aabbccddeeff"
+  }
+}
+```
 
 ## Where the file is looked up
 

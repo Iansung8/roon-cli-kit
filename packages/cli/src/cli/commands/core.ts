@@ -49,16 +49,24 @@ const changePattern = (op: 'add' | 'remove') => command({
 export const coreCommands = [
   command({
     path: 'core discover', summary: 'Find Roon Cores on the network', access: 'read', verified: 'L1', positionals: [],
-    details: ['Prints the address and the broker id that the configuration needs. Works without a configuration file. Exits with 1 when no Core answers.'],
+    details: [
+      'Prints the address and the broker id that the configuration needs. Works without a configuration file. Exits with 1 when no Core answers.',
+      'With --save, they are written to the configuration file: the one in use, or a new one in the configuration folder of your user account. Other settings in the file stay. When several Cores answer, nothing is saved; choose one with --host.',
+    ],
     options: {
       host: { type: 'string', value: '<address>', description: 'Ask this machine only, for example across a VPN or another subnet' },
       wait: { type: 'duration', value: '<time>', description: 'How long to collect answers, for example 10s (default 3s)' },
+      save: { type: 'flag', description: 'Write the Core that was found to the configuration file' },
     },
-    examples: [{ run: 'core discover', note: 'Ask all networks this machine is connected to' }, { run: 'core discover --host 192.0.2.10', note: 'Ask one machine' }],
-    returns: '`{ cores: [{ name, host, port, version, brokerId }] }`',
+    examples: [{ run: 'core discover', note: 'Ask all networks this machine is connected to' }, { run: 'core discover --save', note: 'Set up roon-cli for the Core that is found' }, { run: 'core discover --host 192.0.2.10', note: 'Ask one machine' }],
+    returns: '`{ cores: [{ name, host, port, version, brokerId }], savedTo }`; `savedTo` is the path of the configuration file, or `null` when nothing was saved',
   }, async (ctx, o) => {
     const cores = await ctx.discover({ waitMs: o.wait ?? 3000, host: o.host });
-    ctx.result({ cores }, () => coresView(cores));
+    if (o.save && cores.length > 1) {
+      throw new PreconditionError('several_cores', `${cores.length} Cores answered: ${cores.map((c) => `${c.name ?? 'unnamed'} (${c.host})`).join(', ')}. Choose one with --host.`);
+    }
+    const savedTo = o.save && cores.length ? ctx.saveCore(cores[0]) : null;
+    ctx.result({ cores, savedTo }, () => [coresView(cores), ...(savedTo === null ? [] : [`Saved to ${savedTo}`])].join('\n'));
     if (!cores.length) ctx.exitCode = ExitCode.Failed;
   }),
 

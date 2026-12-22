@@ -53,7 +53,7 @@ export function resolveConfig(e: Environment, file: { path: string; config: Conf
   const broker = e.env.ROON_SERVER_BROKER_ID || file?.config.core.brokerId;
   if (!host || !broker) {
     throw new UsageError(
-      `No Core configured. Create ${CONFIG_FILE} (see "roon-cli core discover") or set ROON_HOST and ROON_SERVER_BROKER_ID.`,
+      'No Core configured. Run "roon-cli core discover --save", or set ROON_HOST and ROON_SERVER_BROKER_ID.',
       'no_config',
     );
   }

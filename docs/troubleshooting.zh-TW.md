@@ -43,7 +43,13 @@ npm 要寫入系統資料夾。照 [Linux](installation.zh-TW.md#linux) 那一�
 
 ### No Core configured
 
-找不到設定檔。確認檔名是 `roon-cli.json`，而且放在[會搜尋的位置](configuration.zh-TW.md#設定檔的位置)。Windows 檔案總管會隱藏副檔名，看起來是 `roon-cli.json` 的檔案，實際上可能是 `roon-cli.json.txt`。下面這行會列出完整檔名：
+找不到設定檔。這個指令會找出你的 Core 並建立設定檔：
+
+```bash
+roon-cli core discover --save
+```
+
+如果設定檔是自己寫的，就檢查檔名和[位置](configuration.zh-TW.md#設定檔的位置)。Windows 檔案總管會隱藏副檔名，看起來是 `roon-cli.json` 的檔案，實際上可能是 `roon-cli.json.txt`。下面這行會列出完整檔名：
 
 ```powershell
 Get-ChildItem "$env:APPDATA\roon-cli"
@@ -57,7 +63,7 @@ Rename-Item "$env:APPDATA\roon-cli\roon-cli.json.txt" roon-cli.json
 
 ### ... is not valid JSON
 
-重新打開檔案，和[範例](../README.zh-TW.md#3-建立設定檔)比對。Windows 用這行打開：
+重新打開檔案，和[範例](configuration.zh-TW.md)比對。Windows 用這行打開：
 
 ```powershell
 notepad "$env:APPDATA\roon-cli\roon-cli.json"
@@ -80,13 +86,17 @@ notepad "$env:APPDATA\roon-cli\roon-cli.json"
 這個訊息可能要等一分鐘才會出現。依序檢查：
 
 1. Core 有沒有在執行？Roon 連得上嗎？
-2. 位址還正確嗎？執行 `roon-cli core discover`，和設定檔裡的 `host` 比對。
+2. 位址還正確嗎？`roon-cli core discover --save` 會重新尋找 Core，並更新位址。
 3. 是不是正在備份？備份完成之前，Core 會中斷所有連線。
 4. 防火牆有沒有擋住 Core 的 TCP 9332 埠？
 
 ### ... does not have the configured broker id
 
-現在用這個位址的是另一台 Core，或 `brokerId` 填成別台的了。執行 `roon-cli core discover`，把 `host` 和 `brokerId` 都更新。
+現在用這個位址的是另一台 Core，或 `brokerId` 填成別台的了。`roon-cli core discover` 會列出每台 Core 的位址和 ID。如果只是你的 Core 換了位址，用 `roon-cli core discover --host <位址> --save` 更新。
+
+### ... is for another Core
+
+`--save` 不會把一台 Core 的設定換成另一台的。不需要原本的設定時，刪除訊息裡寫的那個檔案再執行一次；兩台都要用的話，用 `roon-cli core discover --save --config second.json` 寫成新的檔案，用法見[多台 Core](configuration.zh-TW.md#多台-core)。
 
 ### The Core did not send ...，或 ... did not arrive
 

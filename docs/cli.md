@@ -154,14 +154,19 @@ roon-cli core discover [options]
 
 Prints the address and the broker id that the configuration needs. Works without a configuration file. Exits with 1 when no Core answers.
 
+With `--save`, they are written to the configuration file: the one in use, or a new one in the configuration folder of your user account. Other settings in the file stay. When several Cores answer, nothing is saved; choose one with `--host`.
+
 | Argument or option | Meaning |
 |---|---|
 | `--host <address>` | Ask this machine only, for example across a VPN or another subnet |
 | `--wait <time>` | How long to collect answers, for example 10s (default 3s) |
+| `--save` | Write the Core that was found to the configuration file |
 
 ```bash
 # Ask all networks this machine is connected to
 roon-cli core discover
+# Set up roon-cli for the Core that is found
+roon-cli core discover --save
 # Ask one machine
 roon-cli core discover --host 192.0.2.10
 ```
@@ -174,7 +179,7 @@ version    2.76 (build 1736) production
 broker id  00112233445566778899aabbccddeeff
 ```
 
-With `--json`: `{ cores: [{ name, host, port, version, brokerId }] }`.
+With `--json`: `{ cores: [{ name, host, port, version, brokerId }], savedTo }`; `savedTo` is the path of the configuration file, or `null` when nothing was saved.
 
 ## Album
 
