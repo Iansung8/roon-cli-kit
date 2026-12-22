@@ -6,7 +6,7 @@
 
 Roon 官方提供給開發者的 Extension API 可以瀏覽和播放，但不能編輯曲庫。`roon-cli` 使用的是 Roon 桌面程式和 Core 溝通的同一套協定，所以原本只能在 Roon 畫面上一張一張點選的整理工作，現在可以用指令完成：合併被拆成好幾張的專輯、辨識發行版、選擇要顯示的版本、修改曲名、建立播放清單等等。
 
-**推薦直接交給 AI agent 使用。** 照[搭配 AI agent](#搭配-ai-agent)設定好之後，用平常說話的方式告訴它想做什麼，例如「把被拆成兩張的 Harbor Lights 合併起來」。它會查好 ID，先列出要改的內容，等你同意再執行。
+**推薦直接交給 AI agent 使用。** 把[一段話](#交給-ai-agent推薦)貼給它就能裝好，之後用平常說話的方式告訴它想做什麼，例如「把被拆成兩張的 Harbor Lights 合併起來」。它會查好 ID，先列出要改的內容，等你同意再執行。
 
 你也可以自己在終端機輸入指令。每個指令只做一件事，都能單獨執行，也能自由組合，用在 shell 腳本或排程裡。輸出預設是方便閱讀的文字，加上 `--json` 就是給程式讀取的格式。
 
@@ -80,15 +80,28 @@ roon-cli playlist play "Evening" --output "Desk"   # 在指定的輸出裝置播
 
 ## 安裝
 
-把 `roon-cli` 裝在你平常用的電腦上，不必裝在執行 Core 的那台機器，但兩台要在同一個網路。需要：
+把 `roon-cli` 裝在你平常用的電腦上，不必裝在執行 Core 的那台機器，但兩台要在同一個網路。Core 要已經開機，並登入 Roon 帳號。
 
-- 已經開機、登入 Roon 帳號的 Core
+### 交給 AI agent（推薦）
+
+如果你有能在電腦上執行指令的 AI agent，例如 Claude Code 或 Codex，把這段話貼給它：
+
+> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli，程式放在我的使用者資料夾。找出我的 Roon Core，寫好設定檔，再把 templates/AGENTS.example.md 的內容加進你的指示檔。完成後列出我曲庫裡的幾張專輯，確認可以使用。
+
+電腦上沒有 Node.js 或 Git 的話，請它一起裝好。看到自己的專輯，就代表可以用了。
+
+指示檔是 agent 開始工作時會讀的檔案，例如 `AGENTS.md` 或 `CLAUDE.md`。[範本](templates/AGENTS.example.md)（英文）裡寫了怎麼查 ID、改動前先給你看會改什麼，以及出錯時怎麼處理。裝好之後開一個新的對話，讓它讀到這些內容，就可以[開始使用](#開始使用)。
+
+### 自己安裝
+
+需要兩個程式：
+
 - [Node.js](https://nodejs.org/en/download) 22 以上，用 `node --version` 可以看目前的版本
 - [Git](https://git-scm.com/downloads)
 
 在 Windows、macOS、Linux 上怎麼裝 Node.js 和 Git，不用 Git 要怎麼下載，以及之後怎麼更新、移除，見[安裝說明](docs/installation.zh-TW.md)。
 
-### 1. 安裝指令
+#### 1. 安裝指令
 
 開啟終端機（Windows 用 PowerShell）。程式會下載到終端機目前所在的資料夾，剛開啟時是你的使用者資料夾；想放在別的地方，就先切換過去，例如 `cd D:\Tools`。接著依序執行這幾行：
 
@@ -100,7 +113,7 @@ npm run build
 npm install --global ./packages/cli
 ```
 
-`npm ci` 下載需要的套件，`npm run build` 編譯程式。最後一行讓 `roon-cli` 在任何資料夾都能使用；它連結到剛下載的資料夾，所以那個資料夾要留著。
+`npm ci` 下載需要的套件，`npm run build` 編譯程式。過程中的 `npm warn` 和漏洞（vulnerabilities）提示可以不理會，那些是開發用的工具，`roon-cli` 執行時不會用到。最後一行讓 `roon-cli` 在任何資料夾都能使用；它連結到剛下載的資料夾，所以那個資料夾要留著。
 
 確認安裝結果。這類範例裡，`$` 開頭的那一行是要輸入的指令，`$` 本身不用輸入，下面幾行是會看到的結果。看到版本號就代表安裝成功：
 
@@ -109,7 +122,7 @@ $ roon-cli --version
 0.1.0
 ```
 
-### 2. 找出 Core 的位址和 broker ID
+#### 2. 找出 Core 的位址和 broker ID
 
 `roon-cli` 需要兩個值才能連線：
 
@@ -130,7 +143,7 @@ broker id  00112233445566778899aabbccddeeff
 
 顯示 `No Core answered` 時，通常是 Core 沒開，或在另一個網路，例如要經過 VPN。這時直接指定 Core 的 IP 位址：`roon-cli core discover --host 192.0.2.10`。IP 位址去哪裡查，見[尋找 Core](docs/installation.zh-TW.md#尋找-core)。
 
-### 3. 建立設定檔
+#### 3. 建立設定檔
 
 兩個值都寫在名為 `roon-cli.json` 的檔案，放在你的使用者帳號的設定資料夾。
 
@@ -160,7 +173,7 @@ nano ~/.config/roon-cli/roon-cli.json
 }
 ```
 
-### 4. 確認連線
+#### 4. 確認連線
 
 ```console
 $ roon-cli album list --limit 3
@@ -173,7 +186,22 @@ ALBUM ID  SOURCE  ALBUM
 
 看到自己曲庫裡的專輯，就設定完成了。如果出現錯誤訊息，到[疑難排解](docs/troubleshooting.zh-TW.md)查。
 
-## 第一次使用
+## 開始使用
+
+### 跟 agent 說
+
+直接說你想做什麼，例如：
+
+- 「找出曲庫裡重複的專輯，列出來讓我決定」
+- 「把被拆成兩張的 Harbor Lights 合併起來」
+- 「在書房的喇叭播放 Evening 清單」
+- 「復原剛才的改動」
+
+它會先列出要改的內容，等你同意再執行。合併專輯這類不能用指令復原的改動，它會先問你要不要備份。
+
+如果是自己安裝的，先把[範本](templates/AGENTS.example.md)的內容複製到 agent 的指示檔。
+
+### 自己輸入指令
 
 標題常常會重複，所以專輯和曲目用 ID 指定。`album list` 列出專輯 ID，`album show` 列出一張專輯裡的曲目 ID：
 
@@ -257,20 +285,6 @@ Windows 內建的 PowerShell 沒有 `&&`，改用 `roon-cli backup create; if ($
 | `3` | 曲庫可能已經改變，先查看目前狀態再繼續 |
 
 加上 `--json`，指令會印出資料而不是文字。完整的範例見[操作步驟](docs/workflows.zh-TW.md#寫成腳本)。
-
-## 搭配 AI agent
-
-適合能在你的電腦上執行終端機指令的 agent，例如 Claude Code 或 Codex。
-
-1. 照[安裝](#安裝)的四個步驟裝好 `roon-cli`。
-2. 把 [templates/AGENTS.example.md](templates/AGENTS.example.md)（英文）的內容複製到 agent 的指示檔，例如 `AGENTS.md` 或 `CLAUDE.md`。裡面寫了怎麼查 ID、改動前先給你看 `--dry-run` 的結果，以及各種 exit code 的處理方式。
-3. 直接說你想做什麼，例如「找出曲庫裡重複的專輯」或「在書房的喇叭播放 Evening 清單」。
-
-所有指令都能加上 `--json`，讓 agent 直接讀取資料。
-
-前兩步也可以交給 agent 做，把這個專案的連結傳給它就好，例如：
-
-> 請照 https://github.com/Iansung8/roon-cli-kit 的說明幫我安裝 roon-cli，找出我的 Roon Core，寫好設定檔，再把 templates/AGENTS.example.md 的內容加進你的指示檔。
 
 ## 開發
 

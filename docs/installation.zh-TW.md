@@ -1,6 +1,6 @@
 # 安裝說明
 
-安裝的四個步驟在 [README](../README.zh-TW.md#安裝)。這一頁說明安裝之前要準備什麼，以及裝好之後的事。
+安裝的四個步驟在 [README](../README.zh-TW.md#自己安裝)。這一頁說明安裝之前要準備什麼，以及裝好之後的事。
 
 - [準備你的系統](#準備你的系統)
 - [不用 Git 下載](#不用-git-下載)
@@ -72,6 +72,8 @@ git --version
 | `host` | Core 的 IP 位址 | `core.host` |
 | `version` | Core 的 Roon 版本 | |
 | `broker id` | 識別這台 Core | `core.brokerId` |
+
+同一台 Core 可以從好幾個網路連到時，例如家裡的網路和 VPN，列出的是最先回應的位址。想用別的位址，直接寫進 `host` 就好，broker ID 是一樣的。
 
 ### 沒有 Core 回應時
 

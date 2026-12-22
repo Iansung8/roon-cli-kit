@@ -1,6 +1,6 @@
 # Configuration
 
-`roon-cli` reads its settings from a file named `roon-cli.json`. The [installation](../README.md#install) shows how to find
+`roon-cli` reads its settings from a file named `roon-cli.json`. The [installation](../README.md#install-it-yourself) shows how to find
 the two required values and create the file. This page describes everything else.
 
 - [Where the file is looked up](#where-the-file-is-looked-up)

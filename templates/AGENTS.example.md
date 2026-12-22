@@ -1,6 +1,6 @@
-# Working with roon-cli
+<!-- Copy this into the instructions of your agent, such as AGENTS.md or CLAUDE.md. -->
 
-Copy the parts you need into the instructions of your agent.
+# Working with roon-cli
 
 - Use `roon-cli` for the Roon library and for playback. `roon-cli --help` lists all commands, and
   `roon-cli <command> --help` explains one with examples.

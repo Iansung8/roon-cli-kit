@@ -11,9 +11,9 @@ The Extension API that Roon offers to developers can browse and play music, but 
 through one album after another in Roon becomes a command: merging albums that were split up, identifying releases,
 choosing which version to show, renaming tracks, creating playlists, and more.
 
-**The recommended way to use it is through an AI agent.** Once it is [set up](#using-it-with-ai-agents), tell the agent
-in your own words what you want, such as "join the two halves of Harbor Lights". It looks up the ids, shows you what would
-change, and goes ahead when you agree.
+**The recommended way to use it is through an AI agent.** Paste [a short text](#let-an-ai-agent-do-it-recommended) to have
+it installed. Then tell the agent in your own words what you want, such as "join the two halves of Harbor Lights". It looks up
+the ids, shows you what would change, and goes ahead when you agree.
 
 You can also type the commands yourself. Every command does one thing. Run it on its own, or combine it with others in
 shell scripts and scheduled jobs. Output is text for reading, or JSON for programs with `--json`.
@@ -97,16 +97,34 @@ tested yet.
 ## Install
 
 Install `roon-cli` on the computer you work on. It does not have to be the machine that runs the Core, but both have to
-be on the same network. You need:
+be on the same network. The Core has to be running and logged in to your Roon account.
 
-- A Core that is running and logged in to your Roon account
+### Let an AI agent do it (recommended)
+
+If you have an AI agent that can run commands on your computer, such as Claude Code or Codex, paste this:
+
+> Install roon-cli for me as described at https://github.com/Iansung8/roon-cli-kit, and put the program into my user folder.
+> Find my Roon Core, write the configuration file, and add the content of templates/AGENTS.example.md to your instructions.
+> Then list a few albums from my library to check that it works.
+
+If Node.js or Git is missing on your computer, ask it to install them too. When you see your own albums, it is ready.
+
+The instructions are a file that the agent reads when it starts to work, such as `AGENTS.md` or `CLAUDE.md`. The
+[template](templates/AGENTS.example.md) tells it how to look up ids, to show you what would change before changing anything, and
+what to do about errors. Start a new conversation afterwards, so that it reads them, and go on with
+[Getting started](#getting-started).
+
+### Install it yourself
+
+You need two programs:
+
 - [Node.js](https://nodejs.org/en/download) 22 or later; `node --version` shows what you have
 - [Git](https://git-scm.com/downloads)
 
 [Installation help](docs/installation.md) shows how to get Node.js and Git on Windows, macOS and Linux, how to install
 without Git, and how to update or remove `roon-cli`.
 
-### 1. Install the command
+#### 1. Install the command
 
 Open a terminal (PowerShell on Windows). The program is downloaded to the folder the terminal is in, which is your user folder
 at first. To put it somewhere else, go there first, for example with `cd D:\Tools`. Then run these lines one after the other:
@@ -119,7 +137,8 @@ npm run build
 npm install --global ./packages/cli
 ```
 
-`npm ci` downloads the packages it needs, and `npm run build` compiles the program. The last line makes `roon-cli` available
+`npm ci` downloads the packages it needs, and `npm run build` compiles the program. You can ignore `npm warn` and the
+note about vulnerabilities: they are about development tools, which `roon-cli` does not use when it runs. The last line makes `roon-cli` available
 in every folder. It links to the folder you just downloaded, so keep that folder.
 
 Check the installation. In examples like this one, `$` marks the line that you type, without the `$` itself; the lines below
@@ -130,7 +149,7 @@ $ roon-cli --version
 0.1.0
 ```
 
-### 2. Find the address and broker id of your Core
+#### 2. Find the address and broker id of your Core
 
 `roon-cli` needs two values to connect:
 
@@ -154,7 +173,7 @@ With several Cores, all of them are listed. Tell them apart by `name`, which is 
 directly by its IP address: `roon-cli core discover --host 192.0.2.10`.
 [Finding the Core](docs/installation.md#finding-the-core) explains where to look up the address.
 
-### 3. Create the configuration file
+#### 3. Create the configuration file
 
 Both values go into a file named `roon-cli.json`. Create it in the configuration folder of your user account.
 
@@ -185,7 +204,7 @@ braces, and save the file:
 }
 ```
 
-### 4. Check the connection
+#### 4. Check the connection
 
 ```console
 $ roon-cli album list --limit 3
@@ -199,7 +218,23 @@ ALBUM ID  SOURCE  ALBUM
 When you see albums from your own library, the setup is complete. If you get an error message instead, look it up in
 [Troubleshooting](docs/troubleshooting.md).
 
-## First steps
+## Getting started
+
+### Tell your agent
+
+Say what you want, for example:
+
+- "Find the duplicate albums in my library, and list them so I can decide"
+- "Join the two halves of Harbor Lights"
+- "Play the playlist Evening in the study"
+- "Undo the last change"
+
+It shows you what would change, and goes ahead when you agree. Before a change that no command can undo, such as merging albums,
+it asks whether to make a backup.
+
+If you installed `roon-cli` yourself, copy the [template](templates/AGENTS.example.md) into the instructions of your agent first.
+
+### Type the commands yourself
 
 Titles are often not unique, so albums and tracks are named by id. `album list` shows album ids, and `album show` shows the
 track ids of an album:
@@ -288,23 +323,6 @@ The exit code tells a script how a command ended:
 | `3` | The library may have changed; look at its current state before you go on |
 
 With `--json`, commands print data instead of text. [Workflows](docs/workflows.md#use-it-in-scripts) has a complete example.
-
-## Using it with AI agents
-
-This works with agents that can run terminal commands on your computer, such as Claude Code or Codex.
-
-1. [Install](#install) `roon-cli` with the four steps above.
-2. Copy [templates/AGENTS.example.md](templates/AGENTS.example.md) into the instructions of your agent, for example
-   `AGENTS.md` or `CLAUDE.md`. It covers how to look up ids, showing you the `--dry-run` output before changing anything, and
-   what to do for each exit code.
-3. Say what you want, such as "find the duplicate albums in my library" or "play the playlist Evening in the study".
-
-Every command takes `--json`, so the agent gets data instead of text.
-
-You can also leave the first two steps to the agent. Just send it the link to this project, for example:
-
-> Install roon-cli for me as described at https://github.com/Iansung8/roon-cli-kit, find my Roon Core, write the
-> configuration file, and add the content of templates/AGENTS.example.md to your instructions.
 
 ## Development
 

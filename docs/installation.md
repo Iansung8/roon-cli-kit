@@ -1,6 +1,6 @@
 # Installation help
 
-The [README](../README.md#install) has the four steps of the installation. This page helps with what comes before and
+The [README](../README.md#install-it-yourself) has the four steps of the installation. This page helps with what comes before and
 after them.
 
 - [Prepare your system](#prepare-your-system)
@@ -82,6 +82,9 @@ choose "Open in Terminal". Leave out the first two lines of step 1, and go on wi
 | `host` | IP address of the Core | `core.host` |
 | `version` | Roon version of the Core | |
 | `broker id` | Identifies this Core | `core.brokerId` |
+
+A Core that is reachable in several networks, for example at home and through a VPN, is listed with the address that answered
+first. You can put any other address of it into `host`; the broker id is the same.
 
 ### When no Core answers
 
