@@ -11,8 +11,12 @@ The Extension API that Roon offers to developers can browse and play music, but 
 through one album after another in Roon becomes a command: merging albums that were split up, identifying releases,
 choosing which version to show, renaming tracks, creating playlists, and more.
 
-Every command does one thing. Run it on its own, or combine it with others in shell scripts, scheduled jobs and AI
-agents. Output is text for reading, or JSON for programs with `--json`.
+**The recommended way to use it is through an AI agent.** Once it is [set up](#using-it-with-ai-agents), tell the agent
+in your own words what you want, such as "join the two halves of Harbor Lights". It looks up the ids, shows you what would
+change, and goes ahead when you agree.
+
+You can also type the commands yourself. Every command does one thing. Run it on its own, or combine it with others in
+shell scripts and scheduled jobs. Output is text for reading, or JSON for programs with `--json`.
 
 ```bash
 roon-cli album list --query "Harbor Lights"        # search the library
@@ -287,9 +291,15 @@ With `--json`, commands print data instead of text. [Workflows](docs/workflows.m
 
 ## Using it with AI agents
 
-Agents can use every command with `--json`. [templates/AGENTS.example.md](templates/AGENTS.example.md) is a template for
-your agent's instructions. It covers how to look up ids, showing the `--dry-run` output before changing anything, and what
-to do for each exit code.
+This works with agents that can run terminal commands on your computer, such as Claude Code or Codex.
+
+1. [Install](#install) `roon-cli` with the four steps above.
+2. Copy [templates/AGENTS.example.md](templates/AGENTS.example.md) into the instructions of your agent, for example
+   `AGENTS.md` or `CLAUDE.md`. It covers how to look up ids, showing you the `--dry-run` output before changing anything, and
+   what to do for each exit code.
+3. Say what you want, such as "find the duplicate albums in my library" or "play the playlist Evening in the study".
+
+Every command takes `--json`, so the agent gets data instead of text.
 
 ## Development
 

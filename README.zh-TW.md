@@ -6,7 +6,9 @@
 
 Roon 官方提供給開發者的 Extension API 可以瀏覽和播放，但不能編輯曲庫。`roon-cli` 使用的是 Roon 桌面程式和 Core 溝通的同一套協定，所以原本只能在 Roon 畫面上一張一張點選的整理工作，現在可以用指令完成：合併被拆成好幾張的專輯、辨識發行版、選擇要顯示的版本、修改曲名、建立播放清單等等。
 
-每個指令只做一件事，都能單獨執行，也能自由組合，用在 shell 腳本、排程或 AI agent 裡。輸出預設是方便閱讀的文字，加上 `--json` 就是給程式讀取的格式。
+**推薦直接交給 AI agent 使用。** 照[搭配 AI agent](#搭配-ai-agent)設定好之後，用平常說話的方式告訴它想做什麼，例如「把被拆成兩張的 Harbor Lights 合併起來」。它會查好 ID，先列出要改的內容，等你同意再執行。
+
+你也可以自己在終端機輸入指令。每個指令只做一件事，都能單獨執行，也能自由組合，用在 shell 腳本或排程裡。輸出預設是方便閱讀的文字，加上 `--json` 就是給程式讀取的格式。
 
 ```bash
 roon-cli album list --query "Harbor Lights"        # 搜尋曲庫
@@ -258,7 +260,13 @@ Windows 內建的 PowerShell 沒有 `&&`，改用 `roon-cli backup create; if ($
 
 ## 搭配 AI agent
 
-所有指令都能用 `--json` 給 agent 使用。[templates/AGENTS.example.md](templates/AGENTS.example.md) 是可以複製到 agent 指示裡的範本，內容包括怎麼查 ID、改動前先用 `--dry-run` 給使用者看，以及各種 exit code 的處理方式。
+適合能在你的電腦上執行終端機指令的 agent，例如 Claude Code 或 Codex。
+
+1. 照[安裝](#安裝)的四個步驟裝好 `roon-cli`。
+2. 把 [templates/AGENTS.example.md](templates/AGENTS.example.md)（英文）的內容複製到 agent 的指示檔，例如 `AGENTS.md` 或 `CLAUDE.md`。裡面寫了怎麼查 ID、改動前先給你看 `--dry-run` 的結果，以及各種 exit code 的處理方式。
+3. 直接說你想做什麼，例如「找出曲庫裡重複的專輯」或「在書房的喇叭播放 Evening 清單」。
+
+所有指令都能加上 `--json`，讓 agent 直接讀取資料。
 
 ## 開發
 
