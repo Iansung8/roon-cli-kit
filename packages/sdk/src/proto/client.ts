@@ -14,9 +14,9 @@
  */
 import { RoonConnection } from './connection';
 import { RemotingClient, CallResult } from './remoting';
-import { ObjectGraph, RoonObject, isRef, PropertyType } from './objects';
+import { ObjectGraph, RoonObject, isRef, PropertyType, decodeRefList } from './objects';
 import { formatMethodSignature, CatalogParam } from '../catalog/signature';
-import { Arg, buildArgs } from './serializer';
+import { Arg, buildArgs, decodeStringTupleList, encodeStringDictList } from './serializer';
 import { structArg } from './structs';
 import { BinaryWriter } from './writer';
 import { BinaryReader } from './reader';
@@ -39,6 +39,8 @@ export interface RoonClientOptions {
   profileSooid?: Buffer;
   /** ms to wait for the object graph to settle after getService. */
   settleMs?: number;
+  /** ms before an unanswered request rejects (RemotingClient's default is 15000). */
+  requestTimeoutMs?: number;
 }
 
 // The root service guid (stable). getService(root) populates the object graph.
@@ -54,7 +56,7 @@ export class RoonClient {
 
   constructor(opts: RoonClientOptions) {
     this.conn = new RoonConnection({ host: opts.host, port: opts.port, serverBrokerId: opts.serverBrokerId });
-    this.remoting = new RemotingClient(this.conn);
+    this.remoting = new RemotingClient(this.conn, opts.requestTimeoutMs);
     this.remoting.onPush = (f) => this.graph.ingest(f);
     // Whenever the socket dies (peer disconnect, error, close), fail in-flight
     // requests immediately rather than waiting out their timeouts.
@@ -298,67 +300,114 @@ export class RoonClient {
     return this.strField(o, '::Title') ?? this.strField(o, '::Name') ?? '?';
   }
 
+  /** Wait until a referenced object has fields in the graph. Non-references give undefined; on timeout, whatever the graph holds. */
+  async waitObject(ref: unknown, ms = 3000): Promise<RoonObject | undefined> {
+    if (!isRef(ref)) return undefined;
+    const end = Date.now() + ms;
+    for (;;) {
+      const o = this.graph.getObject(ref.$ref);
+      if ((o && Object.keys(o.fields).length) || Date.now() > end) return o;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+
+  /** Decode the result of a method that returns IList<T>; throws when the call failed. */
+  listResult(res: CallResult): unknown[] {
+    if (!res.success) throw new Error(`call failed: ${res.status}`);
+    return this.graph.decodeListReturnValue(Uint8Array.from(res.payload));
+  }
+
+  /** Fetch an album by its durable AlbumId via Library::GetAlbum(long, GetAlbumMode); mode defaults to Basic (1). */
+  async getAlbumById(albumId: bigint, mode = 1): Promise<RoonObject | undefined> {
+    const res = await this.remoting.callMethod(
+      this.serviceOid('Library'),
+      'Sooloos.Broker.Api.Library::GetAlbum(long, Sooloos.Broker.Api.GetAlbumMode, Base.ResultCallback<Sooloos.Broker.Api.Album>)',
+      buildArgs([Arg.long(albumId), Arg.enum_(mode)]),
+    );
+    if (!res.success) return undefined;
+    return this.waitObject(this.graph.decodeReturnValue(Uint8Array.from(res.payload)));
+  }
+
   /**
-   * Search albums via VirtualAlbumQuery + RetainPage (the paged query path the
-   * official client uses). Returns the AlbumLite objects on the first page.
-   *   VirtualAlbumQuery(profile, criteria{TextFilter}, params{PageSize}) ->
-   *   VirtualAlbumLiteQuery oid -> RetainPage(0) -> items push.
+   * Query albums with Library::VirtualAlbumQuery. Pages arrive through Page events, so reading
+   * `$items` after RetainPage stays empty. Instead, SelectAll + GetSelected on the query object
+   * return every match at once (links that carry the durable AlbumId); the first `resolveLimit`
+   * albums are fetched with getAlbumById, and the server-side query is disposed afterwards.
+   * `criteria` are AlbumQueryCriteria members (short names work); UiLanguage defaults to en.
+   * `resolveLimit` defaults to 40 so an empty criteria list does not fetch the whole library;
+   * pass Infinity to resolve every match.
+   * Verified live on Roon 2.73 build 1696.
    */
-  async searchAlbums(term: string, pageSize = 40): Promise<RoonObject[]> {
-    const criteria = this.structArg('Sooloos.Broker.Api.AlbumQueryCriteria', [
-      { name: 'UiLanguage', propType: PropertyType.String, value: new BinaryWriter().string('en').toBuffer() },
-      { name: 'TextFilter', propType: PropertyType.String, value: new BinaryWriter().string(term).toBuffer() },
-    ]);
+  async queryAlbums(criteria: StructField[], opts: { resolveLimit?: number; pageSize?: number } = {}): Promise<{
+    count: number; ids: (bigint | null)[]; albums: RoonObject[]; missing: number; queryFields: Record<string, unknown>;
+  }> {
+    const resolveLimit = opts.resolveLimit ?? 40;
+    if (resolveLimit !== Infinity && (!Number.isSafeInteger(resolveLimit) || resolveLimit < 0)) {
+      throw new RangeError('resolveLimit must be a non-negative integer or Infinity');
+    }
+    const pageSize = opts.pageSize ?? 500;
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 0x7fffffff) {
+      throw new RangeError('pageSize must be a positive 32-bit signed integer');
+    }
+    const languageName = 'string Sooloos.Broker.Api.AlbumQueryCriteria::UiLanguage';
+    const hasLanguage = criteria.some(({ name }) => name === 'UiLanguage' || name === languageName);
+    const fields = hasLanguage ? criteria : [
+      { name: languageName, propType: PropertyType.String, value: new BinaryWriter().string('en').toBuffer() },
+      ...criteria,
+    ];
+    const crit = this.structArg('Sooloos.Broker.Api.AlbumQueryCriteria', fields);
     const params = this.structArg('Sooloos.Broker.Api.VirtualQueryParameters', [
       { name: 'PageSize', propType: PropertyType.Int, value: new BinaryWriter().integer(pageSize).toBuffer() },
     ]);
-    const args = Buffer.concat([buildArgs([Arg.sooid(this.profile())]), criteria, params]);
-    const res = await this.call(
-      'Library',
-      'VirtualAlbumQuery',
-      [
-        { type: 'Sooid', name: 'profileid' },
-        { type: 'AlbumQueryCriteria', name: 'criteria' },
-        { type: 'VirtualQueryParameters', name: 'queryparams' },
-        { type: 'ResultCallback<VirtualAlbumLiteQuery>', name: 'cb' },
-      ],
-      args,
-      this.serviceOid('Library')
-    );
+    const res = await this.call('Library', 'VirtualAlbumQuery', [
+      { type: 'Sooid', name: 'profileid' },
+      { type: 'AlbumQueryCriteria', name: 'criteria' },
+      { type: 'VirtualQueryParameters', name: 'queryparams' },
+      { type: 'ResultCallback<VirtualAlbumLiteQuery>', name: 'cb' },
+    ], Buffer.concat([buildArgs([Arg.sooid(this.profile())]), crit, params]), this.serviceOid('Library'));
     if (!res.success) throw new Error(`VirtualAlbumQuery failed: ${res.status}`);
-    // payload = object reference to the VirtualAlbumLiteQuery (GetObject: flexlong oid)
-    const [queryOid] = readFlexLong(Uint8Array.from(res.payload), 0);
-    await new Promise((r) => setTimeout(r, 400));
-    // RetainPage(0) loads the first page; items then push.
-    await this.call(
-      'VirtualAlbumLiteQuery',
-      'RetainPage',
-      [
-        { type: 'int', name: 'pagen' },
-        { type: 'ResultCallback', name: 'cb' },
-      ],
-      buildArgs([Arg.int(0)]),
-      queryOid
-    );
-    await new Promise((r) => setTimeout(r, 1500));
-    // Collect AlbumLite objects referenced by the query's page items.
-    const q = this.graph.getObject(queryOid);
-    const items: any[] = (q?.fields as any)?.$items || [];
-    const out: RoonObject[] = [];
-    for (const it of items) {
-      const oid = isRef(it) ? it.$ref : undefined;
-      const o = oid !== undefined ? this.graph.getObject(oid) : undefined;
-      if (o && this.strField(o, '::Title')) out.push(o);
-    }
-    // Fallback: any AlbumLite whose title contains the term (in case items are inline).
-    if (!out.length) {
-      const needle = term.toLowerCase();
-      for (const o of this.graph.findByType('AlbumLite')) {
-        const t = this.strField(o, '::Title');
-        if (t && t.toLowerCase().includes(needle)) out.push(o);
+    const q = this.graph.decodeReturnValue(Uint8Array.from(res.payload));
+    if (!isRef(q)) throw new Error('VirtualAlbumQuery returned no query object');
+    const qid = q.$ref;
+    const sig = (m: string) => `Sooloos.Broker.Api.VirtualAlbumLiteQuery::${m}`;
+    const dispose = () => this.remoting.callMethodNoReply(qid, sig('Dispose()'), Buffer.alloc(0));
+    let result;
+    try {
+      await this.waitObject(q);
+      const sel = await this.remoting.callMethod(qid, sig('SelectAll(Base.ResultCallback)'), Buffer.alloc(0));
+      if (!sel.success) throw new Error(`SelectAll failed: ${sel.status}`);
+      const items = this.listResult(await this.remoting.callMethod(qid,
+        sig('GetSelected(Base.ResultCallback<System.Collections.Generic.IList<Sooloos.Broker.Api.AlbumBase>>)'), Buffer.alloc(0)));
+      const ids = items.map((it) => {
+        const id = isRef(it) ? undefined : member(it as Record<string, unknown>, '::AlbumId');
+        return id === undefined || id === null ? null : BigInt(String(id));
+      });
+      const albums: RoonObject[] = [];
+      let missing = 0;
+      for (const [i, it] of items.slice(0, resolveLimit).entries()) {
+        const o = isRef(it) ? await this.waitObject(it, 1000) : ids[i] !== null ? await this.getAlbumById(ids[i]!) : undefined;
+        if (o && Object.keys(o.fields).length) albums.push(o); else missing++;
       }
+      result = { count: items.length, ids, albums, missing, queryFields: { ...(this.graph.getObject(qid)?.fields ?? {}) } };
+    } catch (error) {
+      try {
+        dispose();
+      } catch {
+        // A failed cleanup send must not replace the original query error.
+      }
+      throw error;
     }
-    return out;
+    dispose();
+    return result;
+  }
+
+  /** Albums matching a text filter (AlbumQueryCriteria.TextFilter), resolving at most `limit`. Built on queryAlbums. */
+  async searchAlbums(term: string, limit = 40): Promise<RoonObject[]> {
+    const r = await this.queryAlbums(
+      [{ name: 'TextFilter', propType: PropertyType.String, value: new BinaryWriter().string(term).toBuffer() }],
+      { resolveLimit: limit },
+    );
+    return r.albums;
   }
 
   // --- typed convenience methods (proven live) ---
@@ -527,9 +576,11 @@ export class RoonClient {
    */
   editAlbum(albumId: bigint, edits: AlbumEdits): Promise<CallResult> {
     const fields: StructField[] = [];
-    if (edits.title !== undefined) {
-      const w = this.structArg(EDIT_REQUIRED_REF_STR, [
-        { name: `string ${EDIT_REQUIRED_REF_STR}::EditValue`, propType: PropertyType.String, value: new BinaryWriter().string(edits.title).toBuffer() },
+    if (edits.title !== undefined && edits.clearTitle) throw new Error('editAlbum: title and clearTitle are exclusive');
+    if (edits.title !== undefined || edits.clearTitle) {
+      const w = this.structArg(EDIT_REQUIRED_REF_STR, [edits.clearTitle
+        ? { name: `bool ${EDIT_REQUIRED_REF_STR}::ClearEdits`, propType: PropertyType.Bool, value: new BinaryWriter().boolean(true).toBuffer() }
+        : { name: `string ${EDIT_REQUIRED_REF_STR}::EditValue`, propType: PropertyType.String, value: new BinaryWriter().string(edits.title!).toBuffer() },
       ]);
       fields.push({ name: `${EDIT_REQUIRED_REF_STR} ${ALBUM_EDIT}::Title`, propType: PropertyType.Object, value: w });
     }
@@ -578,30 +629,261 @@ export class RoonClient {
 
   /** Build + send a single-album Library::Edit from pre-serialized AlbumEdit member fields. */
   private editAlbumStruct(albumId: bigint, fields: StructField[]): Promise<CallResult> {
-    const albumEdit = this.structArg(ALBUM_EDIT, [
+    return this.sendLibraryEdit([this.albumEditStruct(albumId, fields)], []);
+  }
+
+  /** One AlbumEdit: the AlbumId (AlbumLite::AlbumId) plus the Edit* members to change. */
+  private albumEditStruct(albumId: bigint, fields: StructField[]): Buffer {
+    return this.structArg(ALBUM_EDIT, [
       { name: `long ${ALBUM_EDIT}::AlbumId`, propType: PropertyType.Long, value: new BinaryWriter().long(albumId).toBuffer() },
       ...fields,
     ]);
-    // Albums: IList<AlbumEdit> as LengthPrefixed = int(len) + flexInt(count) + items.
-    const blob = new BinaryWriter().flexInt(1).bytes(albumEdit).toBuffer();
-    const libraryEdit = this.structArg(LIBRARY_EDIT, [
-      {
-        name: `System.Collections.Generic.IList<${ALBUM_EDIT}> ${LIBRARY_EDIT}::Albums`,
-        propType: PropertyType.LengthPrefixed,
-        value: new BinaryWriter().integer(blob.length).bytes(blob).toBuffer(),
-      },
+  }
+
+  /** One TrackEdit: the TrackId plus the Edit* members to change. */
+  private trackEditStruct(trackId: bigint, fields: StructField[]): Buffer {
+    return this.structArg(TRACK_EDIT, [
+      { name: `long ${TRACK_EDIT}::TrackId`, propType: PropertyType.Long, value: new BinaryWriter().long(trackId).toBuffer() },
+      ...fields,
     ]);
+  }
+
+  /**
+   * Send one Library::Edit. LibraryEdit::Albums and ::Tracks are IList members whose wire form is
+   * LengthPrefixed: integer(len) + flexInt(count) + inline structs (confirmed against official-client captures).
+   */
+  private sendLibraryEdit(albums: Buffer[], tracks: Buffer[]): Promise<CallResult> {
+    const list = (items: Buffer[]) => {
+      const blob = new BinaryWriter().flexInt(items.length).bytes(Buffer.concat(items)).toBuffer();
+      return new BinaryWriter().integer(blob.length).bytes(blob).toBuffer();
+    };
+    const fields: StructField[] = [];
+    if (albums.length) fields.push({ name: `System.Collections.Generic.IList<${ALBUM_EDIT}> ${LIBRARY_EDIT}::Albums`, propType: PropertyType.LengthPrefixed, value: list(albums) });
+    if (tracks.length) fields.push({ name: `System.Collections.Generic.IList<${TRACK_EDIT}> ${LIBRARY_EDIT}::Tracks`, propType: PropertyType.LengthPrefixed, value: list(tracks) });
+    if (!fields.length) throw new Error('sendLibraryEdit: nothing to edit');
     return this.call(
       'Library', 'Edit',
       [{ type: 'LibraryEdit', name: 'edit' }, { type: 'ResultCallback', name: 'cb' }],
-      libraryEdit, this.serviceOid('Library'),
+      this.structArg(LIBRARY_EDIT, fields), this.serviceOid('Library'),
     );
   }
+
+  /**
+   * Per-track file tags for Metadata::GetMatchingEditions, in track order: the file's own tags
+   * (TrackExportInfo.FileTags) plus the keys the official client derives: TRACKNUMBERFROMFILENAME,
+   * LENGTH, LENGTHMS, MEDIANUMBER and ORIGINALPATH. Throws when a track does not resolve instead
+   * of passing placeholder values on to identifyAlbum.
+   */
+  async matchFilesForAlbum(albumOid: bigint): Promise<{ trackId: bigint; trackNumber: number; mediaNumber: number; tags: [string, string][] }[]> {
+    const infos = this.listResult(await this.remoting.callMethod(this.serviceOid('Library'),
+      'Sooloos.Broker.Api.Library::GetTrackExportInfoForAlbums(System.Collections.Generic.IEnumerable<Sooloos.Broker.Api.AlbumBase>, Base.ResultCallback<System.Collections.Generic.IList<Sooloos.Broker.Api.TrackExportInfo>>)',
+      buildArgs([Arg.collection([buildArgs([Arg.ref(albumOid)])])]))) as Record<string, unknown>[];
+    const out = [];
+    for (const [i, info] of infos.entries()) {
+      const tl = await this.waitObject(member(info, '::Track'), 2000);
+      const trackId = tl && member(tl.fields, '::TrackId');
+      if (!tl || trackId === undefined || trackId === null) {
+        throw new Error(`matchFilesForAlbum: track ${i + 1} of ${infos.length} did not resolve`);
+      }
+      const raw = member(info, '::FileTags');
+      const tags = raw instanceof Uint8Array ? decodeStringTupleList(raw) : [];
+      const path = String(member(info, '::FilePath') ?? '');
+      const seconds = Number(member(tl.fields, '::LengthSeconds') || 0);
+      const trackNumber = Number(member(tl.fields, '::TrackNumber') || 0);
+      const mediaNumber = Number(member(tl.fields, '::MediaNumber') || 1);
+      const fromName = /^(\d+)/.exec(path.split('/').pop() ?? '')?.[1];
+      const extra: [string, string][] = [
+        ...(fromName ? [['TRACKNUMBERFROMFILENAME', String(Number(fromName))] as [string, string]] : []),
+        ['LENGTH', String(seconds)], ['LENGTHMS', String(seconds * 1000)], ['MEDIANUMBER', String(mediaNumber)], ['ORIGINALPATH', path],
+      ];
+      // FileTags can repeat a key (e.g. two COMPOSER tags). An IDictionary cannot, and the Core answers
+      // UnexpectedError, so repeated values are joined with "; ".
+      const merged = new Map<string, string>();
+      for (const [k, v] of tags) merged.set(k, merged.has(k) ? `${merged.get(k)}; ${v}` : v);
+      for (const [k, v] of extra) if (!merged.has(k)) merged.set(k, v);
+      out.push({ trackId: BigInt(String(trackId)), trackNumber, mediaNumber, tags: [...merged.entries()] });
+    }
+    return out;
+  }
+
+  /**
+   * Metadata::GetMatchingEditions: ask which editions of a release fit these files (`metadataAlbumId` is
+   * a candidate's AlbumLite.AlbumId from Metadata::UserSearch). Returns each edition's id, confidence,
+   * title and tracks. MatchingEdition.Tracks lists every track of the edition in release order; it is
+   * not a per-file mapping. Pair files with
+   * release tracks yourself, e.g. with pairFilesWithEdition.
+   */
+  async getMatchingEditions(metadataAlbumId: bigint, files: [string, string][][]): Promise<{
+    editionId: bigint | null; confidence: number | undefined; releaseTitle: string | undefined;
+    releaseTracks: ReleaseTrack[]; raw: Record<string, unknown>;
+  }[]> {
+    const res = await this.remoting.callMethod(this.serviceOid('Metadata'),
+      'Sooloos.Broker.Api.Metadata::GetMatchingEditions(long, System.Collections.Generic.IEnumerable<System.Collections.Generic.IDictionary<string, string>>, Base.ResultCallback<System.Collections.Generic.IList<Sooloos.Broker.Api.MatchingEdition>>)',
+      Buffer.concat([buildArgs([Arg.long(metadataAlbumId)]), encodeStringDictList(files)]));
+    const out = [];
+    for (const e of this.listResult(res) as Record<string, unknown>[]) {
+      const releaseTracks: ReleaseTrack[] = [];
+      for (const r of decodeRefList(member(e, '::Tracks'))) {
+        const t = await this.waitObject(r, 2000);
+        const id = t && member(t.fields, '::TrackId');
+        if (!t || id === undefined || id === null) throw new Error(`getMatchingEditions: release track ${r.$ref} did not resolve`);
+        const title = member(t.fields, '::Title');
+        const seconds = member(t.fields, '::LengthSeconds');
+        releaseTracks.push({
+          trackId: BigInt(String(id)), title: typeof title === 'string' ? title : null,
+          disc: Number(member(t.fields, '::MediaNumber') ?? 1) || 1, no: Number(member(t.fields, '::TrackNumber') ?? 0),
+          seconds: seconds === undefined || seconds === null ? null : Number(seconds),
+        });
+      }
+      const editionId = member(e, '::AlbumEditionId');
+      const confidence = member(e, '::Confidence');
+      const releaseTitle = member(e, '::ReleaseTitle');
+      out.push({
+        editionId: editionId === undefined || editionId === null ? null : BigInt(String(editionId)),
+        confidence: typeof confidence === 'number' ? confidence : undefined,
+        releaseTitle: typeof releaseTitle === 'string' ? releaseTitle : undefined,
+        releaseTracks, raw: e,
+      });
+    }
+    return out;
+  }
+
+  /** An Edit* wrapper member: `type` is the closed wrapper type (e.g. EditOptionalVal<long>), `members` the fields to set. */
+  private editWrapper(owner: string, member: string, type: string, members: StructField[]): StructField {
+    return { name: `${type} ${owner}::${member}`, propType: PropertyType.Object, value: this.structArg(type, members) };
+  }
+
+  /** AlbumLite reference via Library::GetAlbumLite(long). DuplicateOf takes an AlbumLite, not the Album that GetAlbum returns. */
+  async getAlbumLiteRef(albumId: bigint): Promise<bigint> {
+    const res = await this.remoting.callMethod(
+      this.serviceOid('Library'),
+      'Sooloos.Broker.Api.Library::GetAlbumLite(long, Base.ResultCallback<Sooloos.Broker.Api.AlbumLite>)',
+      buildArgs([Arg.long(albumId)]),
+    );
+    const v = res.success ? this.graph.decodeReturnValue(Uint8Array.from(res.payload)) : undefined;
+    if (!isRef(v)) throw new Error(`GetAlbumLite(${albumId}) failed: ${res.status}`);
+    return v.$ref;
+  }
+
+  /**
+   * Make one copy of a release the primary version (the Library::Edit shape seen in official-client
+   * captures). The primary's DuplicateOf is cleared (ClearBaseValue + ClearEdits) and every other
+   * album's DuplicateOf points at the primary's AlbumLite.
+   */
+  async setPrimaryVersion(primaryAlbumId: bigint, otherAlbumIds: bigint[]): Promise<CallResult> {
+    const primaryLite = await this.getAlbumLiteRef(primaryAlbumId);
+    const T = EDIT_OPTIONAL_REF_ALBUMLITE;
+    const clear = this.editWrapper(ALBUM_EDIT, 'DuplicateOf', T, [
+      { name: `bool? ${T}::ClearBaseValue`, propType: PropertyType.NullableBool, value: new BinaryWriter().optionalBoolean(true).toBuffer() },
+      { name: `bool ${T}::ClearEdits`, propType: PropertyType.Bool, value: new BinaryWriter().boolean(true).toBuffer() },
+    ]);
+    const pointTo = this.editWrapper(ALBUM_EDIT, 'DuplicateOf', T, [
+      { name: `Sooloos.Broker.Api.AlbumLite ${T}::EditValue`, propType: PropertyType.Object, value: new BinaryWriter().long(primaryLite).toBuffer() },
+    ]);
+    return this.sendLibraryEdit([
+      this.albumEditStruct(primaryAlbumId, [clear]),
+      ...otherAlbumIds.map((id) => this.albumEditStruct(id, [pointTo])),
+    ], []);
+  }
+
+  private tempAlbumCounter = 0;
+
+  /**
+   * Merge tracks into one album (the Library::Edit shape seen in an official-client capture): every
+   * TrackEdit.AlbumId gets the same value and TrackNumber/MediaNumber are set to the given values.
+   * Without `targetAlbumId` a temporary id (counter * 256 + 30) asks the
+   * Core to create a new album, as the official client does; an existing AlbumId moves the tracks there.
+   */
+  mergeTracks(tracks: { trackId: bigint; trackNumber: number; mediaNumber: number }[], targetAlbumId?: bigint): Promise<CallResult> {
+    const target = targetAlbumId ?? ((BigInt(++this.tempAlbumCounter) << 8n) | 30n);
+    const L = EDIT_REQUIRED_VAL_LONG;
+    const I = EDIT_REQUIRED_VAL_INT;
+    const intVal = (v: number) => new BinaryWriter().boolean(true).integer(v).toBuffer();
+    return this.sendLibraryEdit([], tracks.map((t) => this.trackEditStruct(t.trackId, [
+      this.editWrapper(TRACK_EDIT, 'AlbumId', L, [{ name: `long? ${L}::EditValue`, propType: PropertyType.NullableLong, value: new BinaryWriter().boolean(true).long(target).toBuffer() }]),
+      this.editWrapper(TRACK_EDIT, 'TrackNumber', I, [{ name: `int? ${I}::EditValue`, propType: PropertyType.NullableInt, value: intVal(t.trackNumber) }]),
+      this.editWrapper(TRACK_EDIT, 'MediaNumber', I, [{ name: `int? ${I}::EditValue`, propType: PropertyType.NullableInt, value: intVal(t.mediaNumber) }]),
+    ])));
+  }
+
+  /**
+   * Apply an identification (the Library::Edit shape seen in official-client captures):
+   * AlbumEdit.MetadataAlbumId is set to the chosen edition and each TrackEdit.MetadataTrackId to the
+   * release track it was paired with (see getMatchingEditions and pairFilesWithEdition).
+   */
+  identifyAlbum(albumId: bigint, metadataAlbumId: bigint, tracks: { trackId: bigint; metadataTrackId: bigint }[]): Promise<CallResult> {
+    const V = EDIT_OPTIONAL_VAL_LONG;
+    const longVal = (v: bigint) => new BinaryWriter().boolean(true).long(v).toBuffer();
+    const album = this.albumEditStruct(albumId, [this.editWrapper(ALBUM_EDIT, 'MetadataAlbumId', V, [
+      { name: `bool? ${V}::ClearBaseValue`, propType: PropertyType.NullableBool, value: new BinaryWriter().optionalBoolean(false).toBuffer() },
+      { name: `long? ${V}::EditValue`, propType: PropertyType.NullableLong, value: longVal(metadataAlbumId) },
+    ])]);
+    return this.sendLibraryEdit([album], tracks.map((t) => this.trackEditStruct(t.trackId, [
+      this.editWrapper(TRACK_EDIT, 'MetadataTrackId', V, [{ name: `long? ${V}::EditValue`, propType: PropertyType.NullableLong, value: longVal(t.metadataTrackId) }]),
+    ])));
+  }
+
+  /**
+   * Clear user edits on tracks (TrackEdit.ClearMetadataEdits) so they fall back to file tags and Roon
+   * metadata. Not reversible except from a backup. Album membership set by a merge is not reverted.
+   */
+  clearTrackEdits(trackIds: bigint[]): Promise<CallResult> {
+    return this.sendLibraryEdit([], trackIds.map((id) => this.trackEditStruct(id, [
+      { name: `bool ${TRACK_EDIT}::ClearMetadataEdits`, propType: PropertyType.Bool, value: new BinaryWriter().boolean(true).toBuffer() },
+    ])));
+  }
+
+  /**
+   * Set or clear track titles (TrackEdit.Title). TrackEdit::Title has the same
+   * EditRequiredRef<string> shape as AlbumEdit::Title, so the wrapper is the one
+   * editAlbum uses. Only tracks in the library can be edited.
+   */
+  editTrackTitles(tracks: { trackId: bigint; title?: string; clearTitle?: boolean }[]): Promise<CallResult> {
+    const R = EDIT_REQUIRED_REF_STR;
+    return this.sendLibraryEdit([], tracks.map((t) => {
+      if ((t.title === undefined) === !t.clearTitle) throw new Error('editTrackTitles: give exactly one of title or clearTitle');
+      return this.trackEditStruct(t.trackId, [this.editWrapper(TRACK_EDIT, 'Title', R, [t.clearTitle
+        ? { name: `bool ${R}::ClearEdits`, propType: PropertyType.Bool, value: new BinaryWriter().boolean(true).toBuffer() }
+        : { name: `string ${R}::EditValue`, propType: PropertyType.String, value: new BinaryWriter().string(t.title!).toBuffer() }])]);
+    }));
+  }
+}
+
+/** One track of a release edition, as returned by RoonClient.getMatchingEditions. */
+export interface ReleaseTrack { trackId: bigint; title: string | null; disc: number; no: number; seconds: number | null }
+
+const normTitle = (s: string | null | undefined) => (s ?? '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
+
+/**
+ * Pair an album's files (from matchFilesForAlbum) with an edition's release tracks: same disc and track
+ * number, confirmed by an equal title (after normalization) or a length within 2 seconds. Each release
+ * track pairs at most once. `complete` is true only when every file found its track.
+ */
+export function pairFilesWithEdition(
+  files: { trackId: bigint; trackNumber: number; mediaNumber: number; tags: [string, string][] }[],
+  releaseTracks: ReleaseTrack[],
+): { pairs: { trackId: bigint; metadataTrackId: bigint | null; reason: string | null }[]; complete: boolean } {
+  const used = new Set<bigint>();
+  const pairs = files.map((f) => {
+    const tags = Object.fromEntries(f.tags);
+    const seconds = tags.LENGTH === undefined ? null : Number(tags.LENGTH);
+    const r = releaseTracks.find((x) => x.disc === (f.mediaNumber || 1) && x.no === f.trackNumber);
+    if (!r) return { trackId: f.trackId, metadataTrackId: null, reason: 'no release track at this position' };
+    const titleOk = normTitle(tags.TITLE) !== '' && normTitle(tags.TITLE) === normTitle(r.title);
+    const lengthOk = seconds !== null && r.seconds !== null && Math.abs(seconds - r.seconds) <= 2;
+    if (used.has(r.trackId)) return { trackId: f.trackId, metadataTrackId: null, reason: 'release track already paired' };
+    if (!titleOk && !lengthOk) return { trackId: f.trackId, metadataTrackId: null, reason: 'title and length differ' };
+    used.add(r.trackId);
+    return { trackId: f.trackId, metadataTrackId: r.trackId, reason: null };
+  });
+  return { pairs, complete: pairs.length > 0 && pairs.every((p) => p.metadataTrackId !== null) };
 }
 
 /** Reversible album metadata edits (see RoonClient.editAlbum). */
 export interface AlbumEdits {
   title?: string;
+  /** Send Title.ClearEdits to drop the user's title edit and restore the original. Exclusive with `title`. */
+  clearTitle?: boolean;
   rating?: number;
   addGenres?: string[];
   removeGenres?: string[];
@@ -616,6 +898,11 @@ const EDIT_OPTIONAL_VAL_INT = 'Sooloos.Broker.Api.EditOptionalVal<int>';
 const EDIT_REQUIRED_REF_STR = 'Sooloos.Broker.Api.EditRequiredRef<string>';
 const EDIT_LIST_STR = 'Sooloos.Broker.Api.EditList<string>';
 const LIBRARY_EDIT = 'Sooloos.Broker.Api.LibraryEdit';
+const TRACK_EDIT = 'Sooloos.Broker.Api.TrackEdit';
+const EDIT_OPTIONAL_VAL_LONG = 'Sooloos.Broker.Api.EditOptionalVal<long>';
+const EDIT_REQUIRED_VAL_LONG = 'Sooloos.Broker.Api.EditRequiredVal<long>';
+const EDIT_REQUIRED_VAL_INT = 'Sooloos.Broker.Api.EditRequiredVal<int>';
+const EDIT_OPTIONAL_REF_ALBUMLITE = 'Sooloos.Broker.Api.EditOptionalRef<Sooloos.Broker.Api.AlbumLite>';
 
 // --- AlbumEditInfo decoding (by-value return) ---
 
@@ -624,8 +911,12 @@ export interface EditField<T> {
   value: T | undefined;
   /** the metadata (publisher) value, before any local/user edit. */
   metadataValue?: T;
-  /** true when the user has a local edit overriding metadata. */
+  /** the user's edit (EditValue); undefined when the field was never edited. */
+  editValue?: T;
+  /** true when the user has a local edit overriding metadata: EditValue is set (lists: AddValues/RemoveValues non-empty). */
   edited: boolean;
+  /** the album has an edit layer (HasEditLayer); this alone does not mean the field was edited. */
+  hasEditLayer: boolean;
 }
 
 export interface AlbumEditInfo {
@@ -672,10 +963,19 @@ function editField<T>(info: Record<string, unknown>, fieldSuffix: string, list =
   const rawMeta = member(wrapper, list ? '::MetadataValues' : '::MetadataValue');
   const value = (list ? decodeStringList(rawValue) : rawValue) as T | undefined;
   const metadataValue = (list ? decodeStringList(rawMeta) : rawMeta) as T | undefined;
-  return { value, metadataValue, edited: member(wrapper, '::HasEditLayer') === true };
+  const hasEditLayer = member(wrapper, '::HasEditLayer') === true;
+  if (list) {
+    // EditListInfo has no EditValue; user changes live in AddValues/RemoveValues.
+    const changed = [member(wrapper, '::AddValues'), member(wrapper, '::RemoveValues')]
+      .some((v) => (decodeStringList(v)?.length ?? 0) > 0);
+    return { value, metadataValue, edited: changed, hasEditLayer };
+  }
+  const rawEdit = member(wrapper, '::EditValue');
+  const editValue = (rawEdit === null ? undefined : rawEdit) as T | undefined;
+  return { value, metadataValue, editValue, edited: editValue !== undefined, hasEditLayer };
 }
 
-function parseAlbumEditInfo(decoded: Record<string, unknown>): AlbumEditInfo {
+export function parseAlbumEditInfo(decoded: Record<string, unknown>): AlbumEditInfo {
   return {
     title: editField<string>(decoded, 'Title'),
     version: editField<string>(decoded, 'Version'),

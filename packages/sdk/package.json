@@ -1,0 +1,22 @@
+{
+  "name": "@roon-cli-kit/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript client for Roon's internal binary protocol on port 9332 (thin fork of roon-internal-api 0.2.0)",
+  "license": "MIT",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "LICENSE",
+    "UPSTREAM_DIFF.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "jest",
+    "codegen": "ts-node -T tools/gen_client.ts"
+  }
+}

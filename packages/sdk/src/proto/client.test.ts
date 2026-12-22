@@ -1,9 +1,10 @@
-import { RoonClient } from './client';
+import { RoonClient, pairFilesWithEdition, parseAlbumEditInfo } from './client';
 import { RemotingClient, Cmd, Transport } from './remoting';
 import { FrameParser, encodeResponse } from './frame';
 import { BinaryWriter } from './writer';
 import { BinaryReader } from './reader';
 import { RoonObject, PropertyType } from './objects';
+import { encodeStringDictList } from './serializer';
 import { LibraryApi, TransportApi } from '../generated/api';
 
 class MockTransport implements Transport {
@@ -594,4 +595,337 @@ test('unknown types allow an immutable explicit schema and fail incompatible reu
   expect(c.structArg('Vendor.Unknown', [field])).toEqual(first);
   expect(() => c.structArg('Vendor.Unknown', [])).toThrow(/incompatible schema/);
   expect(declaredTypes(t).size).toBe(1);
+});
+
+describe('album queries', () => {
+  test.each([-1, 1.5])('queryAlbums rejects an invalid result limit of %s before dispatch', async (resolveLimit) => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const call = jest.spyOn(c, 'call').mockResolvedValue({ success: false, status: 'fixture', payload: Buffer.alloc(0) });
+
+    await expect(c.queryAlbums([], { resolveLimit })).rejects.toThrow(RangeError);
+    expect(call).not.toHaveBeenCalled();
+    expect(t.sent).toHaveLength(0);
+  });
+
+  test.each([0, -1, 1.5, 0x80000000])('queryAlbums rejects an invalid page size of %s before dispatch', async (pageSize) => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const call = jest.spyOn(c, 'call').mockResolvedValue({ success: false, status: 'fixture', payload: Buffer.alloc(0) });
+
+    await expect(c.queryAlbums([], { pageSize })).rejects.toThrow(RangeError);
+    expect(call).not.toHaveBeenCalled();
+    expect(t.sent).toHaveLength(0);
+  });
+
+  test.each(['UiLanguage', 'string Sooloos.Broker.Api.AlbumQueryCriteria::UiLanguage'])(
+    'queryAlbums accepts an explicit %s without injecting a duplicate', async (name) => {
+      const { c } = buildClient();
+      seedCore(c);
+      const call = jest.spyOn(c, 'call').mockResolvedValue({ success: false, status: 'fixture', payload: Buffer.alloc(0) });
+      const language = { name, propType: PropertyType.String, value: new BinaryWriter().string('de').toBuffer() };
+
+      await expect(c.queryAlbums([language])).rejects.toThrow('VirtualAlbumQuery failed: fixture');
+      expect(call).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('queryAlbums preserves the query failure if disposing also fails', async () => {
+    const { c } = buildClient();
+    seedCore(c);
+    seed(c, 500n, 'Sooloos.Broker.Api.VirtualAlbumLiteQuery', { 'int Sooloos.Broker.Api.VirtualAlbumLiteQuery::Count': 2 });
+    jest.spyOn(c, 'call').mockResolvedValue({ success: true, status: '', payload: new BinaryWriter().long(500).toBuffer() });
+    const failure = new Error('broker connection closed during SelectAll');
+    jest.spyOn(c.remoting, 'callMethod').mockRejectedValue(failure);
+    const dispose = jest.spyOn(c.remoting, 'callMethodNoReply').mockImplementation(() => { throw new Error('not connected'); });
+
+    await expect(c.queryAlbums([])).rejects.toBe(failure);
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  test('queryAlbums selects all, resolves albums by AlbumId, then disposes the query', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const LINK = 'Sooloos.Broker.Api.AlbumLink';
+    c.graph.types.set(900, { id: 900, name: LINK, members: [{ name: `long ${LINK}::AlbumId`, propType: PropertyType.Long }] });
+    seed(c, 500n, 'Sooloos.Broker.Api.VirtualAlbumLiteQuery', { 'int Sooloos.Broker.Api.VirtualAlbumLiteQuery::Count': 2 });
+    seed(c, 601n, 'Sooloos.Broker.Api.Album', { 'string Sooloos.Broker.Api.Album::Title': 'A' });
+
+    const calls = () => t.sentFrames().filter((f) => f.cmd === Cmd.CALL);
+    const reply = async (n: number, payload: Buffer = Buffer.alloc(0)) => {
+      while (calls().length < n) await new Promise((r) => setImmediate(r));
+      t.deliver(encodeResponse(calls()[n - 1].rid!, Buffer.concat([new BinaryWriter().string('').toBuffer(), payload]), true));
+    };
+    const link = (id: number) => {
+      const f = new BinaryWriter().flexInt(1).long(id).flexInt(0).toBuffer();
+      return new BinaryWriter().long(1).integer(900).integer(f.length).bytes(f).toBuffer();
+    };
+    const body = Buffer.concat([new BinaryWriter().flexInt(2).toBuffer(), link(2200001), link(2200002)]);
+
+    const pending = c.queryAlbums([], { resolveLimit: 1 });
+    await reply(1, new BinaryWriter().long(500).toBuffer()); // VirtualAlbumQuery -> query object
+    await reply(2); // SelectAll
+    await reply(3, Buffer.concat([new BinaryWriter().flexInt(body.length).toBuffer(), body])); // GetSelected
+    await reply(4, new BinaryWriter().long(601).toBuffer()); // GetAlbum(2200001)
+    const r = await pending;
+
+    expect(r.count).toBe(2);
+    expect(r.ids).toEqual([2200001n, 2200002n]);
+    expect(r.albums.map((a) => a.oid)).toEqual([601n]);
+    expect(calls()).toHaveLength(5); // four answered calls + the final no-reply Dispose (no rid)
+    expect(calls()[4].rid).toBeNull();
+    const methods = t.sentFrames().filter((f) => f.cmd !== Cmd.CALL && f.cmd !== Cmd.DEFTYPE).map((f) => f.body.toString('latin1'));
+    expect(methods.some((m) => m.includes('VirtualAlbumLiteQuery::Dispose()'))).toBe(true);
+  });
+});
+
+describe('album edit info', () => {
+  const T = 'Sooloos.Broker.Api.EditRequiredRefInfo<string>';
+  const L = 'Sooloos.Broker.Api.EditListInfo<string>';
+  const stringList = (...xs: string[]) => {
+    const w = new BinaryWriter().flexInt(xs.length);
+    for (const x of xs) w.string(x);
+    return w.toBuffer();
+  };
+
+  test('edited follows EditValue/AddValues, not HasEditLayer', () => {
+    const untouched = parseAlbumEditInfo({
+      [`${T} X::Title`]: { [`string ${T}::Value`]: 'Original Title', [`bool ${T}::HasEditLayer`]: true },
+      [`${L} X::Genres`]: { [`${L}::Values`]: stringList('Pop'), [`bool ${L}::HasEditLayer`]: true },
+    });
+    expect(untouched.title).toMatchObject({ value: 'Original Title', edited: false, hasEditLayer: true });
+    expect(untouched.genres).toMatchObject({ edited: false, hasEditLayer: true });
+
+    const edited = parseAlbumEditInfo({
+      [`${T} X::Title`]: { [`string ${T}::Value`]: 'B', [`string ${T}::EditValue`]: 'B', [`bool ${T}::HasEditLayer`]: true },
+      [`${L} X::Genres`]: { [`${L}::AddValues`]: stringList('Jazz') },
+    });
+    expect(edited.title).toMatchObject({ value: 'B', editValue: 'B', edited: true });
+    expect(edited.genres.edited).toBe(true);
+  });
+
+  test('clearTitle sends Title.ClearEdits instead of an EditValue', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const pending = c.editAlbum(17n, { clearTitle: true });
+    const decoded = latestAlbumEdit(t);
+    await completeLatestCall(t, pending);
+    expect(decoded.memberName).toContain('::Title');
+    const w = inlineValue(decoded.value);
+    expect(declaredTypes(t).get(w.typeId)!.members[w.body.flexInt() - 1].name).toContain('::ClearEdits');
+    expect(w.body.boolean()).toBe(true);
+    expect(() => c.editAlbum(17n, { title: 'x', clearTitle: true })).toThrow();
+  });
+});
+
+describe('identification helpers', () => {
+  const ME = 'Sooloos.Broker.Api.MatchingEdition';
+  const TEI = 'Sooloos.Broker.Api.TrackExportInfo';
+  const TL = 'Sooloos.Broker.Api.TrackLite';
+  const calls = (t: MockTransport) => t.sentFrames().filter((f) => f.cmd === Cmd.CALL);
+  const inline = (typeId: number, fields: Buffer) => new BinaryWriter().long(1).integer(typeId).integer(fields.length).bytes(fields).toBuffer();
+  const list = (items: Buffer[]) => {
+    const body = Buffer.concat([new BinaryWriter().flexInt(items.length).toBuffer(), ...items]);
+    return Buffer.concat([new BinaryWriter().flexInt(body.length).toBuffer(), body]);
+  };
+  const respond = (t: MockTransport, payload: Buffer) =>
+    t.deliver(encodeResponse(calls(t).at(-1)!.rid!, Buffer.concat([new BinaryWriter().string('').toBuffer(), payload]), true));
+
+  test('getMatchingEditions sends one tag dictionary per file and returns the release tracks', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    seed(c, 114n, 'Sooloos.Broker.Api.Metadata');
+    seed(c, 700n, TL, { [`long ${TL}::TrackId`]: 2200001n, [`string ${TL}::Title`]: 'One', [`int ${TL}::MediaNumber`]: 1, [`int ${TL}::TrackNumber`]: 1, [`int ${TL}::LengthSeconds`]: 200 });
+    seed(c, 701n, TL, { [`long ${TL}::TrackId`]: 2200002n, [`string ${TL}::Title`]: 'Two', [`int ${TL}::MediaNumber`]: 1, [`int ${TL}::TrackNumber`]: 2, [`int ${TL}::LengthSeconds`]: 180 });
+    c.graph.types.set(910, { id: 910, name: ME, members: [
+      { name: `long? ${ME}::AlbumEditionId`, propType: PropertyType.NullableLong },
+      { name: `System.Collections.Generic.IList<${TL}> ${ME}::Tracks`, propType: PropertyType.LengthPrefixed },
+      { name: `int ${ME}::Confidence`, propType: PropertyType.Int },
+      { name: `string ${ME}::ReleaseTitle`, propType: PropertyType.String },
+    ] });
+    const files: [string, string][][] = [[['TITLE', 'One']], [['TITLE', 'Two']]];
+    const pending = c.getMatchingEditions(1234567n, files);
+
+    const sent = new BinaryReader(calls(t).at(-1)!.body);
+    expect(sent.long()).toBe(114n);
+    sent.flexInt(); // method id
+    expect(sent.long()).toBe(1234567n);
+    expect(Buffer.from(sent.buf.subarray(sent.pos))).toEqual(encodeStringDictList(files));
+
+    const refs = new BinaryWriter().flexInt(2).long(700).long(701).toBuffer(); // every track of the edition, in release order
+    const fields = new BinaryWriter()
+      .flexInt(1).boolean(true).long(1234568)
+      .flexInt(2).integer(refs.length).bytes(refs)
+      .flexInt(3).integer(95)
+      .flexInt(4).string('Release')
+      .flexInt(0).toBuffer();
+    respond(t, list([inline(910, fields)]));
+    const [edition] = await pending;
+    expect(edition).toMatchObject({ editionId: 1234568n, confidence: 95, releaseTitle: 'Release' });
+    expect(edition.releaseTracks).toEqual([
+      { trackId: 2200001n, title: 'One', disc: 1, no: 1, seconds: 200 },
+      { trackId: 2200002n, title: 'Two', disc: 1, no: 2, seconds: 180 },
+    ]);
+  });
+
+  test('pairFilesWithEdition pairs by disc and track number, confirmed by title or length', () => {
+    const release = [
+      { trackId: 2200001n, title: 'One', disc: 1, no: 1, seconds: 200 },
+      { trackId: 2200002n, title: 'Two', disc: 1, no: 2, seconds: 180 },
+      { trackId: 2200003n, title: 'Three', disc: 1, no: 3, seconds: 240 },
+    ];
+    const file = (trackId: bigint, no: number, title: string, length: number) =>
+      ({ trackId, trackNumber: no, mediaNumber: 1, tags: [['TITLE', title], ['LENGTH', String(length)]] as [string, string][] });
+    // a partial album: two of three tracks, one with a romanized title but the right length
+    const partial = pairFilesWithEdition([file(1n, 1, 'one', 200), file(2n, 3, 'San', 241)], release);
+    expect(partial.complete).toBe(true);
+    expect(partial.pairs.map((p) => p.metadataTrackId)).toEqual([2200001n, 2200003n]);
+    // same position but a different song: neither title nor length agrees
+    const wrong = pairFilesWithEdition([file(1n, 2, 'Other', 300)], release);
+    expect(wrong.complete).toBe(false);
+    expect(wrong.pairs[0]).toMatchObject({ metadataTrackId: null, reason: 'title and length differ' });
+  });
+
+  test('matchFilesForAlbum merges repeated tags, adds derived keys and refuses unresolved tracks', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    seed(c, 701n, TL, {
+      [`long ${TL}::TrackId`]: 1100001n, [`int ${TL}::TrackNumber`]: 1, [`int ${TL}::MediaNumber`]: 1, [`int ${TL}::LengthSeconds`]: 352,
+    });
+    c.graph.types.set(911, { id: 911, name: TEI, members: [
+      { name: `${TL} ${TEI}::Track`, propType: PropertyType.Object },
+      { name: `string ${TEI}::FilePath`, propType: PropertyType.String },
+      { name: `System.Collections.Generic.IList<System.Tuple<string, string>> ${TEI}::FileTags`, propType: PropertyType.LengthPrefixed },
+    ] });
+    const tuple = (k: string, v: string) => { const b = new BinaryWriter().string(k).string(v).toBuffer(); return new BinaryWriter().flexInt(b.length).bytes(b).toBuffer(); };
+    const tags = Buffer.concat([new BinaryWriter().flexInt(3).toBuffer(), tuple('TITLE', 'A'), tuple('COMPOSER', 'X'), tuple('COMPOSER', 'Y')]);
+    const info = (trackRef: number) => inline(911, new BinaryWriter()
+      .flexInt(1).long(trackRef)
+      .flexInt(2).string('/music/Album/01 A.flac')
+      .flexInt(3).integer(tags.length).bytes(tags)
+      .flexInt(0).toBuffer());
+
+    const ok = c.matchFilesForAlbum(500n);
+    respond(t, list([info(701)]));
+    const [file] = await ok;
+    expect(file.trackId).toBe(1100001n);
+    expect(file.tags).toEqual([
+      ['TITLE', 'A'], ['COMPOSER', 'X; Y'], ['TRACKNUMBERFROMFILENAME', '1'], ['LENGTH', '352'],
+      ['LENGTHMS', '352000'], ['MEDIANUMBER', '1'], ['ORIGINALPATH', '/music/Album/01 A.flac'],
+    ]);
+
+    const missing = c.matchFilesForAlbum(500n);
+    respond(t, list([info(702)])); // TrackLite 702 never arrives
+    await expect(missing).rejects.toThrow(/did not resolve/);
+  });
+});
+
+describe('structural Library::Edit operations', () => {
+  /** Decode the latest Library::Edit argument using the struct types this client declared. */
+  function sentLibraryEdit(t: MockTransport): Record<string, any> {
+    const types = declaredTypes(t);
+    const readObject = (r: BinaryReader): unknown => {
+      const marker = r.long();
+      if (marker !== 1n) return { $ref: marker };
+      const type = types.get(r.flexInt())!;
+      const body = new BinaryReader(r.bytes(r.flexInt()));
+      const out: Record<string, unknown> = {};
+      for (let idx = body.flexInt(); idx !== 0; idx = body.flexInt()) {
+        const m = type.members[idx - 1];
+        out[m.name.slice(m.name.lastIndexOf('::') + 2)] = readMember(body, m.propType);
+      }
+      return out;
+    };
+    const readMember = (r: BinaryReader, propType: number): unknown => {
+      switch (propType) {
+        case PropertyType.Long: return r.long();
+        case PropertyType.Bool: return r.boolean();
+        case PropertyType.String: return r.string();
+        case PropertyType.NullableInt: return r.optionalInteger();
+        case PropertyType.NullableLong: return r.optionalLong();
+        case PropertyType.NullableBool: return r.optionalBoolean();
+        case PropertyType.Object: return readObject(r);
+        case PropertyType.LengthPrefixed: {
+          const items = new BinaryReader(r.bytes(r.integer()));
+          return Array.from({ length: items.flexInt() }, () => readObject(items));
+        }
+        default: throw new Error(`unexpected propType ${propType}`);
+      }
+    };
+    const call = new BinaryReader(t.sentFrames().filter((f) => f.cmd === Cmd.CALL).at(-1)!.body);
+    call.long(); // Library service oid
+    call.flexInt(); // method id
+    return readObject(call) as Record<string, any>;
+  }
+
+  test('mergeTracks points every AlbumId at one temporary id and sets the given numbers', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const p = c.mergeTracks([
+      { trackId: 1100001n, trackNumber: 1, mediaNumber: 1 },
+      { trackId: 1100002n, trackNumber: 4, mediaNumber: 2 },
+    ]);
+    await completeLatestCall(t, p);
+    const v = sentLibraryEdit(t);
+    expect(v.Albums).toBeUndefined();
+    expect(v.Tracks).toEqual([
+      { TrackId: 1100001n, AlbumId: { EditValue: 286n }, TrackNumber: { EditValue: 1 }, MediaNumber: { EditValue: 1 } },
+      { TrackId: 1100002n, AlbumId: { EditValue: 286n }, TrackNumber: { EditValue: 4 }, MediaNumber: { EditValue: 2 } },
+    ]); // 286 = 1 * 256 + 30
+  });
+
+  test('mergeTracks into an existing album sends that AlbumId', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const p = c.mergeTracks([{ trackId: 1100001n, trackNumber: 7, mediaNumber: 1 }], 3000047n);
+    await completeLatestCall(t, p);
+    expect(sentLibraryEdit(t).Tracks[0].AlbumId).toEqual({ EditValue: 3000047n });
+  });
+
+  test('clearTrackEdits sends only ClearMetadataEdits per TrackEdit', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const p = c.clearTrackEdits([1100001n, 1100002n]);
+    await completeLatestCall(t, p);
+    expect(sentLibraryEdit(t).Tracks).toEqual([
+      { TrackId: 1100001n, ClearMetadataEdits: true },
+      { TrackId: 1100002n, ClearMetadataEdits: true },
+    ]);
+  });
+
+  test('editTrackTitles sets or clears TrackEdit.Title', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const p = c.editTrackTitles([{ trackId: 1100001n, title: 'New title' }, { trackId: 1100002n, clearTitle: true }]);
+    await completeLatestCall(t, p);
+    const tracks = sentLibraryEdit(t).Tracks;
+    expect(tracks[0]).toMatchObject({ TrackId: 1100001n, Title: { EditValue: 'New title' } });
+    expect(tracks[1]).toMatchObject({ TrackId: 1100002n, Title: { ClearEdits: true } });
+    expect(() => c.editTrackTitles([{ trackId: 1n }])).toThrow();
+  });
+
+  test('identifyAlbum sets MetadataAlbumId and each MetadataTrackId', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const p = c.identifyAlbum(3000047n, 1234568n, [{ trackId: 1100001n, metadataTrackId: 2200001n }]);
+    await completeLatestCall(t, p);
+    const v = sentLibraryEdit(t);
+    expect(v.Albums).toEqual([{ AlbumId: 3000047n, MetadataAlbumId: { ClearBaseValue: false, EditValue: 1234568n } }]);
+    expect(v.Tracks).toEqual([{ TrackId: 1100001n, MetadataTrackId: { EditValue: 2200001n } }]);
+  });
+
+  test('setPrimaryVersion clears the primary DuplicateOf and points the others at its AlbumLite', async () => {
+    const { c, t } = buildClient();
+    seedCore(c);
+    const p = c.setPrimaryVersion(3000047n, [3000303n]);
+    // The first call is GetAlbumLite(long); answer it with an AlbumLite reference.
+    const firstCall = t.sentFrames().filter((f) => f.cmd === Cmd.CALL)[0];
+    t.deliver(encodeResponse(firstCall.rid!, Buffer.concat([new BinaryWriter().string('').toBuffer(), new BinaryWriter().long(610).toBuffer()]), true));
+    while (t.sentFrames().filter((f) => f.cmd === Cmd.CALL).length < 2) await new Promise((r) => setImmediate(r));
+    await completeLatestCall(t, p);
+    expect(sentLibraryEdit(t).Albums).toEqual([
+      { AlbumId: 3000047n, DuplicateOf: { ClearBaseValue: true, ClearEdits: true } },
+      { AlbumId: 3000303n, DuplicateOf: { EditValue: { $ref: 610n } } },
+    ]);
+  });
 });

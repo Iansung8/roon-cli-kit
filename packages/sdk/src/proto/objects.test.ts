@@ -1,4 +1,4 @@
-import { ObjectGraph, PropertyType, isRef } from './objects';
+import { ObjectGraph, PropertyType, decodeRefList, isRef } from './objects';
 import { encodeRequest, FrameParser } from './frame';
 import { BinaryWriter } from './writer';
 import { writeFlexInt } from './flex';
@@ -33,6 +33,14 @@ function pushObj(oid: number, typeId: number, fieldsByIndex: [number, Buffer][])
   for (const [idx, val] of fieldsByIndex) w.flexInt(idx).bytes(val);
   w.flexInt(0); // terminator
   return encodeRequest(3, w.toBuffer(), null);
+}
+
+/** The same sparse body sent as an UPDATEOBJ (cmd 5). */
+function updateObj(oid: number, typeId: number, fieldsByIndex: [number, Buffer][]): Buffer {
+  const w = new BinaryWriter().long(oid).flexInt(typeId);
+  for (const [idx, val] of fieldsByIndex) w.flexInt(idx).bytes(val);
+  w.flexInt(0); // terminator
+  return encodeRequest(5, w.toBuffer(), null);
 }
 
 describe('ObjectGraph generic deserializer', () => {
@@ -113,6 +121,71 @@ describe('ObjectGraph generic deserializer', () => {
     expect(title.$type).toBe('Wrapper');
     expect(title['Wrapper::Value']).toBe('Hello');
     expect(title['Wrapper::HasEditLayer']).toBe(true);
+  });
+});
+
+describe('UPDATEOBJ re-population', () => {
+  const LOADING = 'Sooloos.Broker.Api.Album::IsLoading';
+  const TITLE = 'Sooloos.Broker.Api.Album::Title';
+  const album = () => defType(40, 'Sooloos.Broker.Api.Album', [
+    [LOADING, PropertyType.Bool],
+    [TITLE, PropertyType.String],
+  ]);
+  const yes = new BinaryWriter().boolean(true).toBuffer();
+  const title = new BinaryWriter().string('Kind of Blue').toBuffer();
+
+  test('a member the update omits is back at its default', () => {
+    // Live (2.73, 2.74 build 1719): a loading Album is pushed with
+    // IsLoading=true, and the update sent once loading ends omits it.
+    const g = new ObjectGraph();
+    feed(g, album(), pushObj(42, 40, [[1, yes], [2, title]]));
+    expect(g.getObject(42n)!.fields[LOADING]).toBe(true);
+    feed(g, updateObj(42, 40, [[2, title]]));
+    expect(g.getObject(42n)!.fields).toEqual({ [TITLE]: 'Kind of Blue' });
+  });
+
+  test('the object and its fields keep their identity across an update', () => {
+    const g = new ObjectGraph();
+    feed(g, album(), pushObj(42, 40, [[1, yes], [2, title]]));
+    const original = g.getObject(42n)!;
+    const held = original.fields;
+    feed(g, updateObj(42, 40, [[2, title]]));
+    expect(g.getObject(42n)).toBe(original);
+    expect(held[LOADING]).toBeUndefined();
+  });
+
+  test('a PUSHSTUB never erases a loaded object', () => {
+    const g = new ObjectGraph();
+    feed(g, album(), pushObj(42, 40, [[1, yes], [2, title]]));
+    feed(g, encodeRequest(4, new BinaryWriter().long(42).flexInt(40).toBuffer(), null));
+    expect(g.getObject(42n)!.fields).toEqual({ [LOADING]: true, [TITLE]: 'Kind of Blue' });
+  });
+
+  test('an update of an undefined type does not wipe the object', () => {
+    const g = new ObjectGraph();
+    feed(g, album(), pushObj(42, 40, [[1, yes], [2, title]]));
+    feed(g, updateObj(42, 41, []));
+    expect(g.getObject(42n)!.fields).toEqual({ [LOADING]: true, [TITLE]: 'Kind of Blue' });
+  });
+
+  test('an update that cannot be read to its terminator keeps the members it did not reach', () => {
+    const g = new ObjectGraph();
+    feed(g, album(), pushObj(42, 40, [[1, yes], [2, title]]));
+    // Member index 9 is not declared, so decoding stops before the terminator.
+    feed(g, updateObj(42, 40, [[9, yes]]));
+    expect(g.getObject(42n)!.fields).toEqual({ [LOADING]: true, [TITLE]: 'Kind of Blue' });
+  });
+
+  test('an update without a terminator preserves omitted fields and ignores truncated values', () => {
+    const g = new ObjectGraph();
+    feed(g, album(), pushObj(42, 40, [[1, yes], [2, title]]));
+    const update = new BinaryWriter().long(42).flexInt(40).flexInt(2).string('Blue in Green');
+    feed(g, encodeRequest(5, update.toBuffer(), null));
+    expect(g.getObject(42n)!.fields).toEqual({ [LOADING]: true, [TITLE]: 'Blue in Green' });
+
+    const truncated = new BinaryWriter().long(42).flexInt(40).flexInt(2).flexInt(5).toBuffer();
+    feed(g, encodeRequest(5, truncated, null));
+    expect(g.getObject(42n)!.fields).toEqual({ [LOADING]: true, [TITLE]: 'Blue in Green' });
   });
 });
 
@@ -244,5 +317,50 @@ describe('DataList collection wire encoding', () => {
     feed(g, defType(20, 'Sooloos.Broker.Api.Query<Sooloos.Broker.Api.AlbumLite>', []));
     feed(g, encodeRequest(3, Buffer.from('631401020087058706', 'hex'), null));
     expect(g.getObject(99n)!.fields).toEqual({ $count: 2, $items: [{ $ref: 901n }, { $ref: 902n }] });
+  });
+});
+
+describe('IList return values', () => {
+  const ITEM = 'Sooloos.Broker.Api.RestoreItem';
+  function graphWithItemType(): ObjectGraph {
+    const g = new ObjectGraph();
+    g.types.set(5, { id: 5, name: ITEM, members: [{ name: `string ${ITEM}::BackupName`, propType: PropertyType.String }] });
+    return g;
+  }
+  /** IList<T> return value: flexInt(len) + flexInt(count) + one Object-encoded value per item. */
+  function listPayload(): Buffer {
+    const fields = new BinaryWriter().flexInt(1).string('b_20260101000000').flexInt(0).toBuffer();
+    const body = new BinaryWriter().flexInt(2)
+      .long(1).integer(5).integer(fields.length).bytes(fields) // inline struct
+      .long(42) // object reference
+      .toBuffer();
+    return new BinaryWriter().flexInt(body.length).bytes(body).toBuffer();
+  }
+
+  test('decodeListReturnValue decodes inline structs and object references', () => {
+    const items = graphWithItemType().decodeListReturnValue(listPayload());
+    expect(items).toEqual([{ $type: ITEM, [`string ${ITEM}::BackupName`]: 'b_20260101000000' }, { $ref: 42n }]);
+  });
+
+  test('length mismatches and trailing bytes throw instead of returning partial results', () => {
+    const payload = listPayload();
+    expect(() => graphWithItemType().decodeListReturnValue(payload.subarray(0, payload.length - 1))).toThrow();
+    const padded = Buffer.concat([new BinaryWriter().flexInt(payload.length).toBuffer(), payload.subarray(1), Buffer.from([0])]);
+    expect(() => graphWithItemType().decodeListReturnValue(padded)).toThrow();
+  });
+
+  test('a valid outer length does not let the list count outlast its body', () => {
+    const body = new BinaryWriter().flexInt(3).long(42).toBuffer();
+    const payload = new BinaryWriter().flexInt(body.length).bytes(body).toBuffer();
+    expect(() => graphWithItemType().decodeListReturnValue(payload)).toThrow(/list body ended before 3 items/);
+  });
+});
+
+describe('reference lists inside inline structs', () => {
+  test('decodeRefList decodes flexInt(count) + flexLong references', () => {
+    const raw = new BinaryWriter().flexInt(2).long(2200001).long(5).toBuffer();
+    expect(decodeRefList(raw)).toEqual([{ $ref: 2200001n }, { $ref: 5n }]);
+    expect(decodeRefList([{ $ref: 1n }, 'x'])).toEqual([{ $ref: 1n }]);
+    expect(() => decodeRefList(Buffer.concat([raw, Buffer.from([0])]))).toThrow();
   });
 });

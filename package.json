@@ -1,0 +1,36 @@
+{
+  "name": "roon-cli-kit-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Command line tools for managing a Roon library, with the protocol SDK they build on",
+  "license": "MIT",
+  "workspaces": [
+    "packages/sdk",
+    "packages/cli"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w packages/sdk && npm run build -w packages/cli",
+    "typecheck": "npm run build -w packages/sdk && npm run typecheck -w packages/cli",
+    "lint": "eslint .",
+    "test": "npm run test:sdk && npm run test:cli",
+    "test:sdk": "npm test -w packages/sdk",
+    "test:cli": "npm run build -w packages/sdk && npm test -w packages/cli",
+    "codegen": "npm run codegen -w packages/sdk",
+    "docs": "node scripts/cli-docs.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.0",
+    "eslint": "^10.17.0",
+    "jest": "^30.5.0",
+    "ts-jest": "^29.4.0",
+    "ts-node": "^10.9.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "roon-cli-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Edit a Roon library, manage playlists and control playback from the command line",
+  "license": "MIT",
+  "bin": {
+    "roon-cli": "dist/cli/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@roon-cli-kit/sdk": "0.1.0"
+  }
+}

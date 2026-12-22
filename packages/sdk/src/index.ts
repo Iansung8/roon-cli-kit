@@ -6,7 +6,7 @@
  */
 
 // High-level facade — start here.
-export { RoonClient, RoonClientOptions } from './proto/client';
+export { RoonClient, RoonClientOptions, StructField, AlbumEdits, AlbumEditInfo, EditField, ReleaseTrack, pairFilesWithEdition } from './proto/client';
 
 // Transport + remoting layer.
 export { RoonConnection, ConnectionOptions } from './proto/connection';
@@ -19,10 +19,10 @@ export { BinaryReader } from './proto/reader';
 export { writeFlexInt, readFlexInt, writeFlexLong, readFlexLong } from './proto/flex';
 
 // Argument serialization.
-export { Arg, buildArgs, inlineStruct } from './proto/serializer';
+export { Arg, buildArgs, inlineStruct, encodeStringDictList, decodeStringTupleList } from './proto/serializer';
 
 // Object graph (response deserialization).
-export { ObjectGraph, PropertyType, RoonObject, ObjRef, isRef, TypeDef, TypeMember } from './proto/objects';
+export { ObjectGraph, PropertyType, RoonObject, ObjRef, isRef, TypeDef, TypeMember, decodeRefList } from './proto/objects';
 
 // Catalog + signatures (the full method/type map lives in catalog.authoritative.json).
 export { formatMethodSignature, formatType, CatalogParam } from './catalog/signature';
@@ -32,3 +32,6 @@ export { formatMethodSignature, formatType, CatalogParam } from './catalog/signa
 // Entity classes (ZoneApi, EndpointApi, AlbumApi…) take an explicit object id.
 export { makeApi } from './generated/api';
 export * as generated from './generated/api';
+
+// Read-only play history export.
+export { exportPlayHistory, HistoryEvent, HistoryExportOptions, HistoryExportResult } from './history-export';
