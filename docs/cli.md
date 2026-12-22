@@ -1522,7 +1522,7 @@ Checks all actions of the plan first. If one of them cannot run, nothing is chan
 
 `{"schemaVersion":1,"actions":[{"type":"track.rename","items":[{"trackId":"2101","title":"Renamed"}]}]}`
 
-To get the action for any other change, run its command with `--dry-run `--json`` and copy `action` from the output into `actions`.
+To get the action for another change to the library or a playlist, run its command with `--dry-run `--json`` and copy `action` from the output into `actions`.
 
 | Argument or option | Meaning |
 |---|---|

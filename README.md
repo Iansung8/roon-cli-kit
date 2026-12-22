@@ -146,7 +146,7 @@ are what you get to see. A version number means that it worked:
 
 ```console
 $ roon-cli --version
-0.1.0
+0.1.1
 ```
 
 #### 2. Find your Core

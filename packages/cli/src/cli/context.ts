@@ -119,13 +119,14 @@ export class Context {
 
   /**
    * Text from stdin. Windows PowerShell replaces every character outside of ASCII with a question mark when it pipes text to a
-   * program, and a title damaged like this must not get into the library.
+   * program, and a title damaged like this must not get into the library. A real question mark looks the same, so a plan that
+   * has one and nothing but ASCII has to come from a file there.
    */
   private stdin(): string {
     const text = this.io.readStdin().replace(/^\uFEFF/, '');
     // eslint-disable-next-line no-control-regex
-    if (/\?\?/.test(text) && /^[\x00-\x7f]*$/.test(text)) {
-      throw new UsageError('The text from stdin contains "??". Windows PowerShell does this to letters such as é or 夜 in a pipe. Save the plan as a UTF-8 file and name it with --input.', 'invalid_input');
+    if (this.environment.platform === 'win32' && text.includes('?') && /^[\x00-\x7f]*$/.test(text)) {
+      throw new UsageError('The text from stdin contains a question mark. Windows PowerShell puts one in place of letters such as é or 夜 in a pipe. Save the plan as a UTF-8 file and name it with --input.', 'invalid_input');
     }
     return text;
   }

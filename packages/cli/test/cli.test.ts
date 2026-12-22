@@ -42,17 +42,27 @@ function setup() {
 describe('a plan from stdin', () => {
   const plan = (title: string) => JSON.stringify({ schemaVersion: 1, actions: [{ type: 'track.rename', items: [{ trackId: '101', title }] }] });
 
-  test('is read with or without a byte order mark', async () => {
+  const pipe = async (title: string, platform: NodeJS.Platform) => {
     const t = setup();
-    expect((await t.run(['batch', 'run', '--input', '-', '--dry-run'], `\uFEFF${plan('夜の庭 ??')}`)).out).toContain('-> 夜の庭 ??');
-    expect((await t.run(['batch', 'run', '--input', '-', '--dry-run'], plan('Why?'))).code).toBe(0);
+    const out: string[] = [];
+    const environment = { cwd: dir, home: dir, hostname: 'test', platform, env: { ROON_HOST: '192.0.2.10', ROON_SERVER_BROKER_ID: CORE_ID } };
+    const code = await main(['batch', 'run', '--input', '-', '--dry-run', '--json'], environment, { out: (s) => out.push(s), err: () => undefined, readStdin: () => plan(title) }, '0.0.0', {
+      clock: new FakeClock(), connect: () => Promise.resolve(t.core),
+    });
+    return { code, error: (JSON.parse(out[0]) as { error?: { code: string } }).error?.code };
+  };
+
+  test('is read with or without a byte order mark', async () => {
+    expect((await setup().run(['batch', 'run', '--input', '-', '--dry-run'], `\uFEFF${plan('夜の庭?')}`)).out).toContain('-> 夜の庭?');
   });
 
-  test('is refused when the shell has replaced its letters with question marks', async () => {
-    const t = setup();
-    const r = await t.run(['batch', 'run', '--input', '-', '--json'], plan('???'));
-    expect([r.code, (r.json().error as { code: string }).code]).toEqual([ExitCode.Usage, 'invalid_input']);
-    expect(t.connects()).toBe(0);
+  test.each(['???', 'Caf?', 'Why?'])('is refused on Windows when its letters may have become question marks: %s', async (title) => {
+    expect(await pipe(title, 'win32')).toEqual({ code: ExitCode.Usage, error: 'invalid_input' });
+  });
+
+  test('may contain question marks where no shell does this', async () => {
+    expect(await pipe('Why?', 'linux')).toEqual({ code: ExitCode.Ok, error: undefined });
+    expect(await pipe('夜?', 'win32')).toEqual({ code: ExitCode.Ok, error: undefined });
   });
 });
 

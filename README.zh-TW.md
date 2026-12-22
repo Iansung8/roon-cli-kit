@@ -119,7 +119,7 @@ npm install --global ./packages/cli
 
 ```console
 $ roon-cli --version
-0.1.0
+0.1.1
 ```
 
 #### 2. 找出你的 Core
